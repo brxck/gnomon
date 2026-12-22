@@ -1,5 +1,6 @@
 import type { Config } from "../core/config";
 import type { Sun } from "../curve";
+import { logger } from "./logger";
 
 // NOAA fractional year approximation at solar noon. Longitude is east-positive.
 function solar(
@@ -57,7 +58,7 @@ export function clock(
 	}: Pick<Config, "latitude" | "longitude" | "timezone">,
 	env: Record<string, string | undefined> = process.env,
 ) {
-	const timeZone = timezone ?? env.TZ;
+	const timeZone = timezone ?? env["TZ"];
 	if (!timeZone) throw Error("Set timezone or TZ");
 	const format = new Intl.DateTimeFormat("en-US", {
 		timeZone,
@@ -74,22 +75,22 @@ export function clock(
 		);
 		return (
 			Date.UTC(
-				Number(p.year),
-				Number(p.month) - 1,
-				Number(p.day),
-				Number(p.hour),
-				Number(p.minute),
+				Number(p["year"]),
+				Number(p["month"]) - 1,
+				Number(p["day"]),
+				Number(p["hour"]),
+				Number(p["minute"]),
 			) /
 				60000 -
 			Math.floor(at / 60000)
 		);
 	}
 	let fixed: Sun | undefined;
-	if (env.SUNRISE !== undefined || env.SUNSET !== undefined) {
-		const sunrise = Number(env.SUNRISE),
-			sunset = Number(env.SUNSET);
+	if (env["SUNRISE"] !== undefined || env["SUNSET"] !== undefined) {
+		const sunrise = Number(env["SUNRISE"]),
+			sunset = Number(env["SUNSET"]);
 		if (
-			!env.SUNRISE?.trim() ||
+			!env["SUNRISE"]?.trim() ||
 			!(0 <= sunrise && sunrise < sunset && sunset <= 1440)
 		)
 			throw Error("Set both SUNRISE and SUNSET in local minutes");
@@ -100,7 +101,7 @@ export function clock(
 	return (at: number) => {
 		const delta = offset(at);
 		if (delta !== previous)
-			console.info(timeZone, "UTC offset (minutes)", delta);
+			logger.info(timeZone, "UTC offset (minutes)", delta);
 		previous = delta;
 		const local = (Math.floor(at / 60000) + delta) * 60000;
 		const day = Math.floor(local / 86400000) * 86400000;

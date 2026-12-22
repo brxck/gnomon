@@ -233,7 +233,11 @@ function NowCard({ store }: { store: Store }) {
 			</p>
 			<DayStrip
 				profile={profile}
-				sun={house.sun}
+				sun={
+					house.sun.geometry
+						? { ...house.sun, geometry: house.sun.geometry }
+						: { sunrise: house.sun.sunrise, sunset: house.sun.sunset }
+				}
 				minute={minute}
 				at={ms.map((m) => m.at)}
 			/>

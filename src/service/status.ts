@@ -184,18 +184,18 @@ export function snapshot(
 						]
 					: [];
 			});
-			const held = s.overrides.brightnessPct;
+			const brightness = s.overrides.brightnessPct;
 			const raw = target(
 				s.profile,
 				s.minute,
 				s.sun,
 				s.sleep,
-				held ? { brightnessPct: held.value } : {},
+				brightness ? { brightnessPct: brightness.value } : {},
 			);
 			const [low, high] = s.caps.kelvin;
 			const reciprocal =
 				1 / raw.kelvin + (1 / (2700 + s.cctOffsetK) - 1 / 2700);
-			const mode = current(config.room);
+			const roomMode = current(config.room);
 			return [
 				id,
 				{
@@ -223,11 +223,11 @@ export function snapshot(
 								? s.caps.execute_if_off && s.commanded?.asked.stage
 									? "staged"
 									: "off"
-								: mode === "paused"
-									? mode
+								: roomMode === "paused"
+									? roomMode
 									: holds.length
 										? "held"
-										: mode,
+										: roomMode,
 				},
 			];
 		}),

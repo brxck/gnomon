@@ -32,11 +32,7 @@ export function target(
 	sleep = false,
 	overrides: Partial<Values> = {},
 ): Values {
-	if (sleep)
-		return {
-			kelvin: overrides.kelvin ?? p.sleep.kelvin,
-			brightnessPct: overrides.brightnessPct ?? p.sleep.brightnessPct,
-		};
+	if (sleep) return { ...p.sleep, ...overrides };
 	const t = ((time % 1440) + 1440) % 1440;
 	const rise = event(sun.sunrise, p.sunrise),
 		set = event(sun.sunset, p.sunset);

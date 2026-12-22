@@ -6,7 +6,7 @@ import { snapshot, statusSchema } from "../src/service/status";
 
 const sample = read(await Bun.file("examples/day.jsonl").text());
 test("simulated day produces valid snapshots", () => {
-	const { c, run } = session(sample.header, () => {});
+	const { c, run } = session(sample.header, () => undefined);
 	let minute = sample.header.minute;
 	for (const { at, input } of sample.frames) {
 		run(at, input);
@@ -14,14 +14,14 @@ test("simulated day produces valid snapshots", () => {
 		const status = statusSchema.parse(
 			snapshot(c, { connected: true, ready: true }, minute),
 		);
-		expect(status.lights.Lamp?.room).toBe("zone");
+		expect(status.lights["Lamp"]?.room).toBe("zone");
 	}
 });
 async function setup() {
 	const header = structuredClone(sample.header);
-	const lamp = header.config.lights.Lamp;
+	const lamp = header.config.lights["Lamp"];
 	if (lamp) lamp.cctOffsetK = 125;
-	const { c, run } = session(header, () => {});
+	const { c, run } = session(header, () => undefined);
 	function dispatch(input: Input) {
 		api.update(input, run(header.at + 1, input).decisions);
 	}
@@ -30,7 +30,7 @@ async function setup() {
 		token: "test",
 	});
 	const get = (path: string, headers?: Record<string, string>) =>
-		fetch(new URL(path, api.server.url), { headers });
+		fetch(new URL(path, api.server.url), { headers: headers ?? {} });
 	const write = (path: string, data?: unknown, token = "test") =>
 		fetch(new URL(path, api.server.url), {
 			method: data ? "PUT" : "DELETE",
@@ -92,9 +92,9 @@ test("events follow reports, writes and broker loss", async () => {
 					return JSON.parse(line.split("data: ")[1] ?? "");
 			}
 		}
-		expect(statusSchema.parse(await next("snapshot")).lights.Lamp?.status).toBe(
-			"waiting",
-		);
+		expect(
+			statusSchema.parse(await next("snapshot")).lights["Lamp"]?.status,
+		).toBe("waiting");
 		dispatch({
 			type: "mqtt",
 			topic: "zigbee2mqtt/Lamp",
@@ -110,7 +110,7 @@ test("events follow reports, writes and broker loss", async () => {
 		api.connection(false, false);
 		expect((await next("broker")).connected).toBe(false);
 		expect(
-			statusSchema.parse(await (await get("/api/status")).json()).lights.Lamp
+			statusSchema.parse(await (await get("/api/status")).json()).lights["Lamp"]
 				?.reported?.on,
 		).toBe(true);
 		await reader.cancel();
@@ -118,3 +118,30 @@ test("events follow reports, writes and broker loss", async () => {
 		await api.stop();
 	}
 });
+
+test("sleep without a brightness hold supplies a complete target", () => {
+	const { c, run } = session(sample.header, () => undefined);
+	run(sample.header.at + 1, { type: "mode", mode: "sleep" });
+	const status = statusSchema.parse(
+		snapshot(c, { connected: true, ready: true }, sample.header.minute),
+	);
+	expect(status.lights["Lamp"]?.target).toEqual(
+		c.states.get("Lamp")?.profile.sleep,
+	);
+});
+
+for (const [id, status] of [
+	["%FF", 400],
+	["unknown", 404],
+] as const) {
+	test(`calibration reset rejects ${id} without changing the lamp`, async () => {
+		const { api, write, c } = await setup();
+		try {
+			const before = serialize(c);
+			expect((await write(`/api/calibration/${id}`)).status).toBe(status);
+			expect(serialize(c)).toEqual(before);
+		} finally {
+			await api.stop();
+		}
+	});
+}

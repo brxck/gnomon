@@ -1,0 +1,182 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"linter": {
+		"rules": {
+			"recommended": true,
+			"complexity": {
+				"noBannedTypes": "error",
+				"noExcessiveCognitiveComplexity": {
+					"level": "error",
+					"options": {
+						"maxAllowedComplexity": 20
+					}
+				},
+				// TypeScript requires bracket access for index signatures.
+				"useLiteralKeys": "off"
+			},
+			"correctness": {
+				"noUnusedFunctionParameters": "error",
+				"noUnusedImports": "error",
+				"noUnusedVariables": "error"
+			},
+			"nursery": {
+				"noFloatingPromises": "error",
+				"noMisusedPromises": "error",
+				"noShadow": "error",
+				"useExhaustiveSwitchCases": "error"
+			},
+			"style": {
+				"noCommonJs": "error",
+				"noNonNullAssertion": "error",
+				"noParameterAssign": "error",
+				"useImportType": "error",
+				"useNodejsImportProtocol": "error"
+			},
+			"suspicious": {
+				"noAssignInExpressions": "error",
+				"noConsole": "error",
+				"noDebugger": "error",
+				"noEmptyBlockStatements": "error",
+				"noExplicitAny": "error",
+				"noExportsInTest": "error",
+				"noFocusedTests": "error",
+				"noImplicitAnyLet": "error",
+				"noSkippedTests": "warn",
+				"noTsIgnore": "error",
+				"useAwait": "error"
+			}
+		},
+		"includes": [
+			"**",
+			// Design mock selectors deliberately override earlier styles by source order.
+			"!design/**"
+		]
+	},
+	"overrides": [
+		{
+			"includes": ["src/service/{main,offline,logger}.ts"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "off"
+					}
+				}
+			}
+		},
+		// Keep the reducer's ordered transitions and command priorities together.
+		{
+			"includes": ["src/core/index.ts"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveCognitiveComplexity": {
+							"level": "error",
+							"options": {
+								"maxAllowedComplexity": 110
+							}
+						}
+					}
+				}
+			}
+		},
+		// MQTT routing checks retained messages and device inventory per topic.
+		{
+			"includes": ["src/service/controller.ts"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveCognitiveComplexity": {
+							"level": "error",
+							"options": {
+								"maxAllowedComplexity": 76
+							}
+						}
+					}
+				}
+			}
+		},
+		// The request guard and method-specific validation share one handler.
+		{
+			"includes": ["src/service/http.ts"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveCognitiveComplexity": {
+							"level": "error",
+							"options": {
+								"maxAllowedComplexity": 55
+							}
+						}
+					}
+				}
+			}
+		},
+		// Replay compares observations and decisions within each clock frame.
+		{
+			"includes": ["src/service/offline.ts"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveCognitiveComplexity": {
+							"level": "error",
+							"options": {
+								"maxAllowedComplexity": 29
+							}
+						}
+					}
+				}
+			}
+		},
+		// Redaction traverses the nested capture and configuration variants.
+		{
+			"includes": ["src/service/privacy.ts"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveCognitiveComplexity": {
+							"level": "error",
+							"options": {
+								"maxAllowedComplexity": 41
+							}
+						}
+					}
+				}
+			}
+		},
+		// The report aggregates multiple metrics in one pass.
+		{
+			"includes": ["src/service/report.ts"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveCognitiveComplexity": {
+							"level": "error",
+							"options": {
+								"maxAllowedComplexity": 30
+							}
+						}
+					}
+				}
+			}
+		},
+		// Each light combines hold, availability and calibration state.
+		{
+			"includes": ["src/service/status.ts"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveCognitiveComplexity": {
+							"level": "error",
+							"options": {
+								"maxAllowedComplexity": 38
+							}
+						}
+					}
+				}
+			}
+		}
+	],
+	"files": {
+		"includes": ["**", "!!**/node_modules"]
+	}
+}

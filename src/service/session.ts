@@ -13,6 +13,7 @@ import type { Command, State } from "../core";
 import { type Config, offsetK } from "../core/config";
 import type { Sun, Values } from "../curve";
 import { Controller } from "./controller";
+import { logger } from "./logger";
 import { privacy } from "./privacy";
 
 const hold = z.object({
@@ -42,7 +43,7 @@ export function loadState(path: string): Snapshot {
 		} catch (error) {
 			const bad = `${path}.bad-${Date.now()}`;
 			renameSync(path, bad);
-			console.error("Invalid state moved to", bad, error);
+			logger.error("Invalid state moved to", bad, error);
 		}
 	}
 	return { version: 1, switches: {}, lights: {} };
@@ -126,16 +127,20 @@ export type Header = {
 };
 export type Input =
 	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
-	| { type: "mode"; room?: string; mode: "following" | "paused" | "sleep" }
+	| {
+			type: "mode";
+			room?: string | undefined;
+			mode: "following" | "paused" | "sleep";
+	  }
 	| { type: "mqtt"; topic: string; value: unknown; retained: boolean }
 	| { type: "tick"; minute: number; sun?: Sun }
 	| { type: "flush" };
 export type Decision = {
-	offsetK?: number;
+	offsetK?: number | undefined;
 	id: string;
 	event: string;
 	reasons: string[];
-	command?: Command;
+	command?: Command | undefined;
 	target: Values;
 	reported?: State["confirmed"];
 	sleep: boolean;
@@ -147,7 +152,7 @@ export type Frame = { at: number; input: Input; decisions: Decision[] };
 export function session(
 	header: Header,
 	publish: Controller["publish"],
-	output: Controller["output"] = () => {},
+	output: Controller["output"] = () => undefined,
 ) {
 	let now = header.at;
 	let decisions: Decision[] = [];
@@ -199,7 +204,7 @@ export function recorder(
 		size += Buffer.byteLength(row);
 		if (size > options.maxBytes) {
 			full = true;
-			console.warn("Capture full");
+			logger.warn("Capture full");
 			return;
 		}
 		appendFileSync(options.path, row);

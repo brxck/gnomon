@@ -13,7 +13,7 @@ function first<T>(xs: (T | undefined)[]): T {
 	return x;
 }
 function status(): Status {
-	const { c, run } = session(sample.header, () => {});
+	const { c, run } = session(sample.header, () => undefined);
 	for (const { at, input } of sample.frames.slice(0, 200)) run(at, input);
 	return snapshot(c, { connected: true, ready: true }, sample.header.minute);
 }
@@ -32,7 +32,7 @@ test("a light delta notifies only that light", () => {
 	const store = createStore();
 	const s = status();
 	const extra = { ...first(Object.values(s.lights)), id: "Second" };
-	s.lights.Second = extra;
+	s.lights["Second"] = extra;
 	store.apply("snapshot", s);
 	const seen: string[] = [];
 	for (const [id, l] of store.lights)

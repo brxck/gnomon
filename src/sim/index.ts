@@ -17,7 +17,7 @@ export class Clock {
 		}
 		this.jobs.splice(lo, 0, { at, run });
 	}
-	until(end: number, check: () => void = () => {}) {
+	until(end: number, check: () => void = () => undefined) {
 		if (!Number.isFinite(end) || end < this.now) throw Error("Invalid end");
 		while (this.jobs[0] && this.jobs[0].at <= end) {
 			const job = this.jobs.shift();
@@ -163,7 +163,11 @@ export class Scenario {
 		this.pass({ type: "sent", command });
 		this.bulb.send(command);
 	}
-	run(steps: Step[], end: number, check: (s: Scenario) => void = () => {}) {
+	run(
+		steps: Step[],
+		end: number,
+		check: (s: Scenario) => void = () => undefined,
+	) {
 		for (const [at, event] of steps) this.clock.at(at, () => this.pass(event));
 		for (let at = this.clock.now; at <= end; at += this.slot)
 			this.clock.at(at, () => this.flush());

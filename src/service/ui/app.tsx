@@ -105,9 +105,9 @@ function App({ store }: { store: Store }) {
 	);
 }
 
-const store = createStore();
+const live = createStore();
 effect(() => {
-	document.documentElement.classList.toggle("offline", store.offline.value);
+	document.documentElement.classList.toggle("offline", live.offline.value);
 });
-connect(store);
-render(<App store={store} />, document.body);
+connect(live);
+render(<App store={live} />, document.body);

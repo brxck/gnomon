@@ -22,7 +22,10 @@ export function createStore() {
 	const serviceNow = () => Date.now() + skew;
 	const link = signal<Link>("connecting");
 	// When the stream or the broker went down, in epoch ms.
-	const lost = signal<{ stream?: number; broker?: number }>({});
+	const lost = signal<{
+		stream?: number | undefined;
+		broker?: number | undefined;
+	}>({});
 	const loaded = signal(false);
 
 	function relayout() {
@@ -41,14 +44,19 @@ export function createStore() {
 		else map.set(id, signal(value));
 		return !s;
 	}
+	// Replace a map's records with the snapshot's, dropping ones that went.
+	function replace<T extends { id: string }>(
+		map: Map<string, Signal<T>>,
+		next: Record<string, T>,
+	) {
+		for (const id of [...map.keys()])
+			if (!Object.hasOwn(next, id)) map.delete(id);
+		for (const record of Object.values(next)) put(map, record.id, record);
+	}
 	function snapshot(s: Status) {
 		batch(() => {
-			for (const id of [...lights.keys()])
-				if (!Object.hasOwn(s.lights, id)) lights.delete(id);
-			for (const id of [...rooms.keys()])
-				if (!Object.hasOwn(s.rooms, id)) rooms.delete(id);
-			for (const r of Object.values(s.rooms)) put(rooms, r.id, r);
-			for (const l of Object.values(s.lights)) put(lights, l.id, l);
+			replace(rooms, s.rooms);
+			replace(lights, s.lights);
 			relayout();
 			house.value = s.house;
 			profiles.value = s.profiles;

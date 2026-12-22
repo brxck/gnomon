@@ -222,21 +222,65 @@ export type Item = {
 	at: number;
 	icon: string;
 	text: string;
-	why?: string;
+	why?: string | undefined;
 };
+type Last = { b?: number | undefined; k?: number | undefined };
+type Command = NonNullable<Log["command"]>;
 const names = (ids: string[]) =>
 	ids.length === 1 ? ids[0] : `${ids.length} lights`;
-// Plain sentences for the Recent list, newest first. Consecutive adaptive
-// commands in one room and minute with the same values become one line.
+
+// How an adaptive change moved a light: the first axis that changed wins.
+function change(c: Command, prev: Last) {
+	const db =
+		c.brightnessPct !== undefined && prev.b !== undefined
+			? Math.round(c.brightnessPct) - Math.round(prev.b)
+			: 0;
+	const dk =
+		c.kelvin !== undefined && prev.k !== undefined
+			? Math.round(c.kelvin / 10) - Math.round(prev.k / 10)
+			: 0;
+	const b = pct(c.brightnessPct ?? 0);
+	const k = K(c.kelvin ?? 0);
+	if (db) return db < 0 ? `dimmed to ${b}` : `brightened to ${b}`;
+	if (dk) return dk < 0 ? `warmed to ${k}` : `cooled to ${k}`;
+	return undefined;
+}
+function sentence(c: Command, prev: Last): { icon: string; verb: string } {
+	const icon = c.user ? "switch" : "command";
+	if (c.power === false) return { icon: "power", verb: "turned off" };
+	if (c.stage)
+		return {
+			icon,
+			verb: c.kelvin ? `staged at ${K(c.kelvin)} for power-on` : "staged",
+		};
+	const value = [
+		c.brightnessPct !== undefined ? pct(c.brightnessPct) : "",
+		c.kelvin !== undefined ? K(c.kelvin) : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
+	if (c.power === true)
+		return { icon, verb: `turned on${value ? ` at ${value}` : ""}` };
+	return { icon, verb: change(c, prev) ?? `set to ${value}` };
+}
+const axisName = (r: string) =>
+	r.startsWith("kelvin") ? "colour" : r.startsWith("bright") ? "brightness" : r;
+const holdWhy: Record<string, string> = {
+	remote: "From a remote",
+	external: "Set outside Gnomon",
+};
+
+// Plain sentences for the Recent list, newest first. The same change in one
+// room and minute becomes one line naming the room.
 export function recent(
 	log: Log[],
 	roomOf: (id: string) => string | undefined,
 	limit = 8,
 ): Item[] {
-	const last = new Map<string, { b?: number; k?: number }>();
+	const last = new Map<string, Last>();
 	const sleeping = new Map<string, boolean>();
 	const items: (Item & { group?: string; ids?: string[] })[] = [];
-	// Same change in the same room and minute: one line naming the room.
+	const keyOf = (e: Log) => `${e.at}-${e.id}-${e.event}`;
 	function grouped(e: Log, icon: string, verb: string, why?: string) {
 		const room = roomOf(e.id);
 		const group = `${Math.floor(e.at / 60000)}|${room}|${icon}|${verb}`;
@@ -248,7 +292,7 @@ export function recent(
 			return;
 		}
 		items.push({
-			key: `${e.at}-${e.id}-${e.event}`,
+			key: keyOf(e),
 			at: e.at,
 			icon,
 			text: `${e.id} ${verb}`,
@@ -257,71 +301,27 @@ export function recent(
 			ids: [e.id],
 		});
 	}
-	for (const e of log) {
-		const at = e.at;
-		const key = `${e.at}-${e.id}-${e.event}`;
-		const c = e.command;
-		const wasAsleep = sleeping.get(e.id);
-		sleeping.set(e.id, e.sleep);
-		if (e.event === "sent" && c) {
-			const prev = last.get(e.id) ?? {};
-			last.set(e.id, {
-				b: c.brightnessPct ?? prev.b,
-				k: c.kelvin ?? prev.k,
+	function sent(e: Log, c: Command) {
+		const prev = last.get(e.id) ?? {};
+		last.set(e.id, { b: c.brightnessPct ?? prev.b, k: c.kelvin ?? prev.k });
+		const { icon, verb } = sentence(c, prev);
+		if (c.user)
+			items.push({
+				key: keyOf(e),
+				at: e.at,
+				icon,
+				text: `Remote: ${e.id} ${verb}`,
 			});
-			let verb: string;
-			let icon = c.user ? "switch" : "command";
-			if (c.power === false) {
-				verb = "turned off";
-				icon = "power";
-			} else if (c.stage)
-				verb = c.kelvin ? `staged at ${K(c.kelvin)} for power-on` : "staged";
-			else {
-				const value = [
-					c.brightnessPct !== undefined ? pct(c.brightnessPct) : "",
-					c.kelvin !== undefined ? K(c.kelvin) : "",
-				]
-					.filter(Boolean)
-					.join(" · ");
-				const db =
-					c.brightnessPct !== undefined && prev.b !== undefined
-						? Math.round(c.brightnessPct) - Math.round(prev.b)
-						: 0;
-				const dk =
-					c.kelvin !== undefined && prev.k !== undefined
-						? Math.round(c.kelvin / 10) - Math.round(prev.k / 10)
-						: 0;
-				verb =
-					c.power === true
-						? `turned on${value ? ` at ${value}` : ""}`
-						: db < 0
-							? `dimmed to ${pct(c.brightnessPct ?? 0)}`
-							: db > 0
-								? `brightened to ${pct(c.brightnessPct ?? 0)}`
-								: dk < 0
-									? `warmed to ${K(c.kelvin ?? 0)}`
-									: dk > 0
-										? `cooled to ${K(c.kelvin ?? 0)}`
-										: `set to ${value}`;
-			}
-			if (c.user)
-				items.push({ key, at, icon, text: `Remote: ${e.id} ${verb}` });
-			else grouped(e, icon, verb, e.sleep ? "Sleep target" : undefined);
-			continue;
-		}
+		else grouped(e, icon, verb, e.sleep ? "Sleep target" : undefined);
+	}
+	function other(e: Log, wasAsleep: boolean | undefined) {
 		const held = e.reasons
 			.filter((r) => r.endsWith(" manual") || r.endsWith(" inferred"))
-			.map((r) =>
-				r.startsWith("kelvin")
-					? "colour"
-					: r.startsWith("bright")
-						? "brightness"
-						: r,
-			);
+			.map(axisName);
 		if (e.event === "calibrate")
 			items.push({
-				key,
-				at,
+				key: keyOf(e),
+				at: e.at,
 				icon: "cal",
 				text: `${e.id} calibrated to ${signed(e.offsetK ?? 0)}`,
 				why: "Re-sent with the new offset",
@@ -336,17 +336,18 @@ export function recent(
 				grouped(e, "sleep", e.sleep ? "switched to sleep" : "left sleep");
 		} else if (held.length)
 			items.push({
-				key,
-				at,
+				key: keyOf(e),
+				at: e.at,
 				icon: "hold",
 				text: `${e.id} held on ${[...new Set(held)].join(" + ")}`,
-				why:
-					e.event === "remote"
-						? "From a remote"
-						: e.event === "external"
-							? "Set outside Gnomon"
-							: "Changed at the light",
+				why: holdWhy[e.event] ?? "Changed at the light",
 			});
+	}
+	for (const e of log) {
+		const wasAsleep = sleeping.get(e.id);
+		sleeping.set(e.id, e.sleep);
+		if (e.event === "sent" && e.command) sent(e, e.command);
+		else other(e, wasAsleep);
 	}
 	return items
 		.slice(-limit)

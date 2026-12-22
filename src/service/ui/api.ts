@@ -19,14 +19,15 @@ function token() {
 async function send(method: string, path: string, body?: unknown) {
 	const request = () => {
 		const t = token();
-		return fetch(path, {
+		const init: RequestInit = {
 			method,
 			headers: {
 				"content-type": "application/json",
 				...(t ? { authorization: `Bearer ${t}` } : {}),
 			},
-			body: body === undefined ? undefined : JSON.stringify(body),
-		});
+		};
+		if (body !== undefined) init.body = JSON.stringify(body);
+		return fetch(path, init);
 	};
 	let res = await request();
 	if (res.status === 401) {

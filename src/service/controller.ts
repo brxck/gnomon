@@ -2,15 +2,16 @@ import { type Command, type Event, initial, reduce, type State } from "../core";
 import type { Config } from "../core/config";
 import { Bucket, Queue } from "../core/queue";
 import { clamp, type Sun, type Values } from "../curve";
+import { logger } from "./logger";
 
 const root = "zigbee2mqtt/";
 type Publish = (topic: string, value: unknown, retain?: boolean) => void;
 function decode(p: Record<string, unknown>) {
 	const v: Partial<Values> = {};
-	if (typeof p.brightness === "number" && p.brightness > 0)
-		v.brightnessPct = clamp(p.brightness / 2.54, 1, 100);
-	if (typeof p.color_temp === "number" && p.color_temp > 0)
-		v.kelvin = 1e6 / p.color_temp;
+	if (typeof p["brightness"] === "number" && p["brightness"] > 0)
+		v.brightnessPct = clamp(p["brightness"] / 2.54, 1, 100);
+	if (typeof p["color_temp"] === "number" && p["color_temp"] > 0)
+		v.kelvin = 1e6 / p["color_temp"];
 	return v;
 }
 function encode(c: Command) {
@@ -59,7 +60,7 @@ export class Controller {
 				actual.length !== g.lights.length ||
 				!g.lights.every((id) => actual.includes(id))
 			)
-				console.warn(`Z2M group mismatch: ${g.topic}`);
+				logger.warn(`Z2M group mismatch: ${g.topic}`);
 			else this.verifiedGroups.add(g.topic);
 		}
 	}
@@ -81,7 +82,7 @@ export class Controller {
 		readonly now: () => number,
 		minute: number,
 		public sun: Sun,
-		readonly output: (entry: unknown) => void = console.log,
+		readonly output: (entry: unknown) => void = logger.log,
 		slot = 100,
 	) {
 		for (const room of Object.keys(config.rooms)) {
@@ -307,7 +308,7 @@ export class Controller {
 			unknown
 		>;
 		if (op === "availability") {
-			const status = p.state ?? value;
+			const status = p["state"] ?? value;
 			if (status === "online" || status === "offline")
 				this.pass(id, { type: "availability", available: status === "online" });
 		} else if (op === "set" && !retained) {
@@ -318,18 +319,22 @@ export class Controller {
 				this.pass(member, {
 					type: "external",
 					power:
-						p.state === "ON" ? true : p.state === "OFF" ? false : undefined,
+						p["state"] === "ON"
+							? true
+							: p["state"] === "OFF"
+								? false
+								: undefined,
 					set: decode(p),
 					transition:
-						typeof p.transition === "number"
-							? Math.max(0, p.transition * 1000)
+						typeof p["transition"] === "number"
+							? Math.max(0, p["transition"] * 1000)
 							: 0,
 					hold: [
 						...(["brightness_step", "brightness_move"].some((k) => k in p)
 							? ["brightnessPct" as const]
 							: []),
 						...("color" in p ||
-						typeof p.color_temp === "string" ||
+						typeof p["color_temp"] === "string" ||
 						"color_temp_step" in p ||
 						"color_temp_move" in p ||
 						"effect" in p
@@ -339,13 +344,14 @@ export class Controller {
 				});
 			}
 		} else if (!op) {
-			if (!retained && typeof p.action === "string") this.action(id, p.action);
-			if (p.state === "ON" || p.state === "OFF") {
+			if (!retained && typeof p["action"] === "string")
+				this.action(id, p["action"]);
+			if (p["state"] === "ON" || p["state"] === "OFF") {
 				const at =
-					typeof p.last_seen === "number"
-						? p.last_seen
-						: typeof p.last_seen === "string"
-							? Date.parse(p.last_seen)
+					typeof p["last_seen"] === "number"
+						? p["last_seen"]
+						: typeof p["last_seen"] === "string"
+							? Date.parse(p["last_seen"])
 							: NaN;
 				const last = this.live.get(id);
 				if (
@@ -359,8 +365,10 @@ export class Controller {
 					type: "report",
 					at: this.now(),
 					value: {
-						on: p.state === "ON",
-						...(typeof p.color_mode === "string" ? { mode: p.color_mode } : {}),
+						on: p["state"] === "ON",
+						...(typeof p["color_mode"] === "string"
+							? { mode: p["color_mode"] }
+							: {}),
 						...decode(p),
 					},
 				});

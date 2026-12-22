@@ -59,7 +59,7 @@ const settings = config.parse({
 // DEV_TIME=HH:MM shifts the whole service clock to that local time.
 const readClock = clock(settings);
 let shift = 0;
-const wanted = process.env.DEV_TIME?.match(/^(\d\d):(\d\d)$/);
+const wanted = process.env["DEV_TIME"]?.match(/^(\d\d):(\d\d)$/);
 if (wanted) {
 	const minute = Number(wanted[1]) * 60 + Number(wanted[2]);
 	shift = (((minute - readClock(Date.now()).minute) % 1440) + 1440) % 1440;
@@ -88,8 +88,8 @@ function dispatch(input: Input) {
 	api.update(input, frame.decisions);
 }
 const api = await serve(c, dispatch, header.minute, {
-	port: Number(process.env.PORT ?? 8080),
-	token: process.env.GNOMON_TOKEN,
+	port: Number(process.env["PORT"] ?? 8080),
+	token: process.env["GNOMON_TOKEN"],
 });
 for (const topic of [
 	"zigbee2mqtt/+",
