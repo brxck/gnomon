@@ -1,11 +1,13 @@
+import { axes, close, type State } from "../core";
+import type { Values } from "../curve";
 import { House, seeded } from "./house";
 
-// Call after each event. Supply the expected power and user attribution
+// Call after each event. Supply the expected power and grace interval
 // from the scenario, independently of the controller's conclusions.
 export function invariants(
 	h: House,
 	name: string,
-	expected: { off: boolean; override: boolean; userAction: boolean },
+	expected: { off: boolean; inferredDuringGrace?: boolean },
 ) {
 	checkInvariants(
 		expected,
@@ -14,13 +16,12 @@ export function invariants(
 	);
 }
 export function checkInvariants(
-	expected: { off: boolean; override: boolean; userAction: boolean },
+	expected: { off: boolean; inferredDuringGrace?: boolean },
 	on: boolean,
 	full: boolean,
 ) {
 	if (expected.off && on) throw Error("Unexpected turn-on");
-	if (expected.override && !expected.userAction)
-		throw Error("Unattributed override");
+	if (expected.inferredDuringGrace) throw Error("Hold during grace");
 	if (full) throw Error("Rate budget exceeded");
 }
 export function converge(
@@ -52,5 +53,25 @@ export function fuzz(
 		return h.run(end, check);
 	} catch (cause) {
 		throw Error(`seed ${seed} at ${h.clock.now} ms`, { cause });
+	}
+}
+
+export function settled(
+	s: State,
+	actual: Values & { on: boolean },
+	pressed: Partial<Values> = {},
+) {
+	if (!actual.on || !s.available) return;
+	if (!s.confirmed?.on) throw Error("Missing ON report");
+	for (const axis of axes) {
+		if (axis === "kelvin" && !s.caps.colourModes.includes("ct")) continue;
+		const value = pressed[axis];
+		if (value !== undefined && !close(s.caps, axis, actual[axis], value))
+			throw Error(`Reverted ${axis}`);
+		if (
+			!s.overrides[axis] &&
+			!close(s.caps, axis, s.confirmed[axis], s.desired[axis])
+		)
+			throw Error(`Unsettled ${axis}`);
 	}
 }

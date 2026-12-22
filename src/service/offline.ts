@@ -1,3 +1,4 @@
+import { axes, graceMs } from "../core";
 import { config } from "../core/config";
 import { Clock, SimCoordinator } from "../sim";
 import { checkInvariants } from "../sim/scenario";
@@ -21,6 +22,7 @@ export function replay(
 		radios = new Map<string, SimCoordinator>();
 	const differences: unknown[] = [],
 		violations: string[] = [];
+	const deadlines = new Map<string, number>();
 	const off = new Set<string>();
 	const overrides = new Map<string, string>();
 	for (const [id, o] of Object.entries(header.saved.lights))
@@ -47,13 +49,6 @@ export function replay(
 				else off.add(observed.id);
 			}
 		}
-		const manual =
-			input.type === "mqtt" &&
-			!input.retained &&
-			input.topic.startsWith("zigbee2mqtt/") &&
-			(input.topic.endsWith("/set") ||
-				typeof (input.value as { action?: unknown } | null)?.action ===
-					"string");
 		const frame = run(clock.now, input);
 		if (JSON.stringify(frame.decisions) !== JSON.stringify(decisions))
 			differences.push({
@@ -63,17 +58,29 @@ export function replay(
 				actual: frame.decisions,
 			});
 		for (const d of frame.decisions) {
-			const axes = [...d.overrides].sort().join();
+			const held = [...d.overrides].sort().join();
 			const sent = d.event === "sent" ? d.command : undefined;
+			if (sent)
+				for (const a of axes)
+					if (sent[a] !== undefined)
+						deadlines.set(
+							`${d.id}/${a}`,
+							at +
+								sent.transition +
+								(settings.lights[d.id]?.capabilities.reportLatencyMs ?? 0) +
+								graceMs,
+						);
 			try {
 				checkInvariants(
 					{
 						off: off.has(d.id) && !sent?.user,
-						override: d.overrides.some(
-							(axis) => !overrides.get(d.id)?.split(",").includes(axis),
-						),
-						userAction:
-							manual || (input.type === "flush" && d.event === "remote"),
+						inferredDuringGrace:
+							d.event === "report" &&
+							d.overrides.some(
+								(axis) =>
+									!overrides.get(d.id)?.split(",").includes(axis) &&
+									at < (deadlines.get(`${d.id}/${axis}`) ?? 0),
+							),
 					},
 					sent?.power === true,
 					full,
@@ -81,7 +88,7 @@ export function replay(
 			} catch (e) {
 				violations.push(`${at} ${d.id} ${String(e)}`);
 			}
-			overrides.set(d.id, axes);
+			overrides.set(d.id, held);
 		}
 		return frame;
 	});

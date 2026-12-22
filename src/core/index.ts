@@ -9,7 +9,8 @@ export type Command = Patch & {
 	user: boolean;
 	stage?: boolean;
 };
-type Report = Patch & { on: boolean };
+export const graceMs = 30000;
+type Report = Patch & { mode?: string; on: boolean };
 export function calibrated(
 	k: number,
 	offsetK: number,
@@ -31,6 +32,8 @@ export type Event =
 			set: Patch;
 			power?: boolean;
 			ttl?: number;
+			transition?: number;
+			hold?: Axis[];
 	  }
 	| { type: "sent"; command: Command };
 export type State = {
@@ -50,6 +53,9 @@ export type State = {
 	>;
 	overrides: Partial<Record<Axis, { value: number; until: number }>>;
 	stopping: boolean;
+	stopUntil?: number;
+	offlineAt?: number;
+	holdTtlMs: number;
 	busyUntil?: number;
 	retry?: Command;
 };
@@ -59,6 +65,7 @@ export function initial(
 	minute: number,
 	sun: Sun,
 	cctOffsetK = 0,
+	holdTtlMs = 43200000,
 ): State {
 	const desired = target(profile, minute, sun);
 	desired.kelvin = calibrated(desired.kelvin, cctOffsetK, caps.kelvin);
@@ -74,6 +81,7 @@ export function initial(
 		lastReport: -Infinity,
 		claims: {},
 		overrides: {},
+		holdTtlMs,
 		stopping: false,
 	};
 }
@@ -105,6 +113,7 @@ export function reduce(previous: State, e: Event, now: number) {
 			s.cctOffsetK = e.cctOffsetK;
 			break;
 		case "availability":
+			if (!e.available) s.offlineAt ??= now;
 			s.available = e.available;
 			break;
 		case "tick":
@@ -116,7 +125,10 @@ export function reduce(previous: State, e: Event, now: number) {
 			break;
 		case "sent": {
 			const cmd = e.command;
-			if (cmd.user && now < (s.busyUntil ?? 0)) s.retry = cmd;
+			if (cmd.power === false && s.stopping)
+				s.stopUntil = now + cmd.transition + c.reportLatencyMs + graceMs;
+			if (cmd.power !== false && cmd.user && now < (s.busyUntil ?? 0))
+				s.retry = cmd;
 			if (cmd.transition) s.busyUntil = now + cmd.transition;
 			s.commanded = { asked: cmd, when: now };
 			for (const a of axes) {
@@ -124,25 +136,62 @@ export function reduce(previous: State, e: Event, now: number) {
 				if (asked !== undefined)
 					s.claims[a] = {
 						asked,
-						until: now + cmd.transition + c.reportLatencyMs + 30000,
+						until: now + cmd.transition + c.reportLatencyMs + graceMs,
 					};
 			}
 			return done("sent");
 		}
 		case "report": {
-			if (e.at < s.lastReport || !s.available)
+			if ((e.at < s.lastReport && s.lastReport - e.at <= 5000) || !s.available)
 				return done("stale or unavailable");
 			s.lastReport = e.at;
-			s.confirmed = e.value;
-			if (!e.value.on) {
-				if (previous.confirmed?.on) {
-					s.retry = undefined;
-					s.overrides = {};
-					s.claims = {};
-				}
+
+			const cycle = s.offlineAt !== undefined && now - s.offlineAt > 60000;
+			s.offlineAt = undefined;
+			s.confirmed = {
+				...(previous.confirmed?.on && e.value.on && !cycle
+					? previous.confirmed
+					: {}),
+				...e.value,
+			};
+			if (!e.value.on || cycle) {
+				s.retry = undefined;
+				s.overrides = {};
+				s.claims = {};
 				s.stopping = false;
 			} else {
 				for (const a of axes) {
+					const prior = previous.confirmed?.[a],
+						next = e.value[a];
+					const modeChange =
+						a === "kelvin" &&
+						(e.value.mode === "xy" || e.value.mode === "hs") &&
+						previous.confirmed?.mode !== e.value.mode;
+					const changed =
+						prior !== undefined &&
+						next !== undefined &&
+						!close(
+							{
+								...c,
+								miredStep: c.miredStep * 4,
+								brightnessStep: c.brightnessStep * 4,
+							},
+							a,
+							prior,
+							next,
+						);
+					// The claim covers every intermediate value through the end of grace.
+					if (
+						previous.confirmed?.on &&
+						now >= (s.claims[a]?.until ?? 0) &&
+						(changed || modeChange)
+					) {
+						s.overrides[a] = {
+							value: next ?? prior ?? s.desired[a],
+							until: now + s.holdTtlMs,
+						};
+						reasons.push(`${a} inferred`);
+					}
 					const claim = s.claims[a],
 						v = e.value[a];
 					if (claim && v !== undefined && close(c, a, v, claim.asked))
@@ -155,12 +204,19 @@ export function reduce(previous: State, e: Event, now: number) {
 		case "ha":
 		case "remote": {
 			s.retry = undefined;
-			if (e.power !== undefined) s.stopping = !e.power;
+			if (e.power !== undefined) {
+				s.stopping = !e.power;
+				s.stopUntil = now + (e.transition ?? 0) + c.reportLatencyMs + graceMs;
+			}
 			if (e.type !== "ha" || e.context) {
 				for (const a of axes) {
-					const value = e.set[a];
+					const value =
+						e.set[a] ??
+						(e.hold?.includes(a)
+							? (s.confirmed?.[a] ?? s.desired[a])
+							: undefined);
 					if (value !== undefined)
-						s.overrides[a] = { value, until: now + (e.ttl ?? Infinity) };
+						s.overrides[a] = { value, until: now + (e.ttl ?? s.holdTtlMs) };
 				}
 				if (e.type === "remote")
 					user = { ...e.set, power: e.power, user: true, transition: 0 };
@@ -195,6 +251,16 @@ export function reduce(previous: State, e: Event, now: number) {
 			)
 		)
 			return done("retry after transition", retry);
+	}
+
+	if (s.stopping && now >= (s.stopUntil ?? 0)) {
+		s.stopping = false;
+		if (s.confirmed?.on)
+			return done("retry lost OFF", {
+				power: false,
+				user: true,
+				transition: 0,
+			});
 	}
 	if (!s.confirmed || s.stopping) return done("waiting for power report");
 	const stage = !s.confirmed.on;

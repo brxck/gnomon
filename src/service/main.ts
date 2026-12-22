@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { connect } from "mqtt";
 import { z } from "zod";
 import { config, offsetK } from "../core/config";
+import { clock } from "./clock";
 import { offline } from "./offline";
 import {
 	type Header,
@@ -20,10 +21,9 @@ if (["report", "replay"].includes(Bun.argv[2] ?? ""))
 const settings = config.parse(
 	await Bun.file(Bun.argv[2] ?? "config.json").json(),
 );
-const minute = () => {
-	const d = new Date();
-	return d.getHours() * 60 + d.getMinutes();
-};
+const readClock = clock(settings);
+const at = Date.now();
+const initial = readClock(at);
 const client = connect(process.env.MQTT_URL ?? "mqtt://localhost", {
 	protocolVersion: 5,
 	queueQoSZero: false,
@@ -34,12 +34,8 @@ const header: Header = {
 	version: 1,
 	config: settings,
 	saved: loadState(path),
-	at: Date.now(),
-	minute: minute(),
-	sun: {
-		sunrise: Number(process.env.SUNRISE ?? 360),
-		sunset: Number(process.env.SUNSET ?? 1080),
-	},
+	at,
+	...initial,
 };
 const options = settings.recording;
 if (options?.path === path) throw Error("Use separate capture and state paths");
@@ -87,10 +83,10 @@ client.on("connect", () => {
 		[
 			"zigbee2mqtt/+",
 			"zigbee2mqtt/bridge/devices",
+			"zigbee2mqtt/bridge/groups",
 			"zigbee2mqtt/+/availability",
 			"zigbee2mqtt/+/set",
 			"gnomon/+/set",
-			"gnomon/+/state",
 		],
 		{ nl: true, qos: 0 },
 		(err, grants) => {
@@ -100,7 +96,7 @@ client.on("connect", () => {
 			setTimeout(() => {
 				if (generation !== connection) return;
 				current.announce();
-				dispatch({ type: "tick", minute: minute() });
+				dispatch({ type: "tick", ...readClock(Date.now()) });
 				ready = true;
 			}, 1000);
 		},
@@ -120,7 +116,7 @@ setInterval(() => {
 	if (ready) dispatch({ type: "flush" });
 }, 25);
 setInterval(() => {
-	if (ready) dispatch({ type: "tick", minute: minute() });
+	if (ready) dispatch({ type: "tick", ...readClock(Date.now()) });
 }, 10000);
 const calibration = z.strictObject({ light: z.string(), cctOffsetK: offsetK });
 Bun.serve({
