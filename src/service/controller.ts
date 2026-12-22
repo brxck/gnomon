@@ -29,6 +29,32 @@ function encode(c: Command) {
 	};
 }
 export class Controller {
+	private devices?: Map<string, string>;
+	private inventory?: {
+		friendly_name: string;
+		members: { ieee_address: string }[];
+	}[];
+	private members = new Map<string, string[]>();
+	private reconcile() {
+		const devices = this.devices;
+		if (!devices || !this.inventory) return;
+		this.members.clear();
+		for (const group of this.inventory) {
+			this.members.set(
+				group.friendly_name,
+				group.members.map((m) => devices.get(m.ieee_address) ?? m.ieee_address),
+			);
+		}
+		for (const g of Object.values(this.config.groups)) {
+			const actual = this.members.get(g.topic);
+			if (
+				!actual ||
+				actual.length !== g.lights.length ||
+				!g.lights.every((id) => actual.includes(id))
+			)
+				throw Error(`Z2M group mismatch: ${g.topic}`);
+		}
+	}
 	states = new Map<string, State>();
 	offsets = new Map<string, number>();
 	queues = new Map<string, Queue>();
@@ -65,6 +91,7 @@ export class Controller {
 					minute,
 					sun,
 					l.cctOffsetK,
+					config.holdTtlMs,
 				),
 			);
 			if (!this.queues.has(l.coordinator))
@@ -202,7 +229,18 @@ export class Controller {
 			return;
 		}
 		if (prefix !== "zigbee2mqtt") return;
+		if (topic === "zigbee2mqtt/bridge/groups" && Array.isArray(value)) {
+			this.inventory = value;
+			this.reconcile();
+			return;
+		}
 		if (topic === "zigbee2mqtt/bridge/devices" && Array.isArray(value)) {
+			this.devices = new Map(
+				value
+					.filter((d) => d?.ieee_address)
+					.map((d) => [d.ieee_address, d.friendly_name]),
+			);
+			this.reconcile();
 			const verified = new Set(
 				value
 					.filter((d) => this.config.verifiedModels.includes(d?.model_id))
@@ -228,12 +266,28 @@ export class Controller {
 			const group = Object.values(this.config.groups).find(
 				(g) => g.topic === id,
 			);
-			for (const member of group?.lights ?? [id]) {
+			for (const member of this.members.get(id) ?? group?.lights ?? [id]) {
 				this.pass(member, {
 					type: "external",
 					power:
 						p.state === "ON" ? true : p.state === "OFF" ? false : undefined,
 					set: decode(p),
+					transition:
+						typeof p.transition === "number"
+							? Math.max(0, p.transition * 1000)
+							: 0,
+					hold: [
+						...(["brightness_step", "brightness_move"].some((k) => k in p)
+							? ["brightnessPct" as const]
+							: []),
+						...("color" in p ||
+						typeof p.color_temp === "string" ||
+						"color_temp_step" in p ||
+						"color_temp_move" in p ||
+						"effect" in p
+							? ["kelvin" as const]
+							: []),
+					],
 				});
 			}
 		} else if (!op) {
@@ -248,7 +302,11 @@ export class Controller {
 				this.pass(id, {
 					type: "report",
 					at: Number.isFinite(at) ? at : this.now(),
-					value: { on: p.state === "ON", ...decode(p) },
+					value: {
+						on: p.state === "ON",
+						...(typeof p.color_mode === "string" ? { mode: p.color_mode } : {}),
+						...decode(p),
+					},
 				});
 			}
 		}

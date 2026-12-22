@@ -1,11 +1,9 @@
-// Bug repros from the independent review. Each test asserts the intended
-// behaviour and is marked test.failing until the bug is fixed; remove
-// `.failing` when the fix lands.
 import { expect, test } from "bun:test";
 import { config } from "../src/core/config";
 import { Controller } from "../src/service/controller";
 import { type Header, session } from "../src/service/session";
 import { House } from "../src/sim/house";
+import { settled } from "../src/sim/scenario";
 
 const ids = ["l1", "l2", "l3", "l4"];
 const cfg = config.parse({
@@ -61,7 +59,7 @@ function harness(saved?: Partial<Header["saved"]>) {
 	return { c: s.c, sent, mqtt, flush, run };
 }
 
-test.failing("a lost OFF command does not stop adaptation forever", () => {
+test("a lost OFF command does not stop adaptation forever", () => {
 	const { c, mqtt, flush, run } = harness();
 	mqtt(
 		0,
@@ -82,94 +80,177 @@ test.failing("a lost OFF command does not stop adaptation forever", () => {
 	expect(c.states.get("l1")?.stopping).toBe(false);
 });
 
-test.failing(
-	"a hold restored at startup is released when the first report is OFF",
-	() => {
-		const { c, mqtt } = harness({
-			lights: { l1: { brightnessPct: { value: 30, until: null } } },
-		});
-		// The light was switched off while Gnomon was down.
-		mqtt(10, "zigbee2mqtt/l1", { state: "OFF", brightness: 76 }, true);
-		mqtt(60000, "zigbee2mqtt/l1", { state: "ON", brightness: 76 });
-		expect(c.states.get("l1")?.overrides).toEqual({});
-	},
-);
+test("a hold restored at startup is released when the first report is OFF", () => {
+	const { c, mqtt } = harness({
+		lights: { l1: { brightnessPct: { value: 30, until: null } } },
+	});
+	// The light was switched off while Gnomon was down.
+	mqtt(10, "zigbee2mqtt/l1", { state: "OFF", brightness: 76 }, true);
+	mqtt(60000, "zigbee2mqtt/l1", { state: "ON", brightness: 76 });
+	expect(c.states.get("l1")?.overrides).toEqual({});
+});
 
-test.failing(
-	"an HA colour pick holds the colour instead of reverting it",
-	() => {
-		const { c, sent, mqtt, flush } = harness();
-		mqtt(
-			10,
-			"zigbee2mqtt/l1",
-			{ state: "ON", brightness: 254, color_temp: 183 },
-			true,
+test("an HA colour pick holds the colour instead of reverting it", () => {
+	const { c, sent, mqtt, flush } = harness();
+	mqtt(
+		10,
+		"zigbee2mqtt/l1",
+		{ state: "ON", brightness: 254, color_temp: 183 },
+		true,
+	);
+	mqtt(5000, "zigbee2mqtt/l1/set", {
+		state: "ON",
+		color: { x: 0.7, y: 0.3 },
+	});
+	mqtt(5300, "zigbee2mqtt/l1", {
+		state: "ON",
+		brightness: 254,
+		color_mode: "xy",
+		color: { x: 0.7, y: 0.3 },
+	});
+	flush(5300, 7000);
+	expect(sent.filter((s) => s.at >= 5000)).toEqual([]);
+	expect(c.states.get("l1")?.overrides.kelvin).toBeDefined();
+});
+
+test("a group power press stays one group send when a member holds colour", () => {
+	const { sent, mqtt, flush } = harness({
+		lights: { l3: { kelvin: { value: 2700, until: null } } },
+	});
+	for (const id of ids) mqtt(10, `zigbee2mqtt/${id}`, { state: "OFF" }, true);
+	mqtt(1000, "zigbee2mqtt/btn", { action: "on" });
+	flush(1000, 2000);
+	expect(sent.map((s) => s.topic)).toEqual(["zigbee2mqtt/all/set"]);
+});
+
+test("a dimmer press bound directly to the group is not reverted", () => {
+	const h = new House();
+	const b = h.light("lamp");
+	h.group("pair", "lamp");
+	const remote = h.remote("bound", "pair");
+	const c = new Controller(
+		config.parse({
+			...cfg,
+			lights: { lamp: { ...cfg.lights.l1 } },
+			groups: { pair: { topic: "pair", lights: ["lamp"] } },
+			remotes: {},
+		}),
+		(topic, value, retain) =>
+			h.mqtt.publish(topic, value, { retain, context: "self" }),
+		() => h.clock.now,
+		720,
+		{ sunrise: 360, sunset: 1080 },
+		() => {},
+	);
+	h.mqtt.subscribe("#", (p) => {
+		if (p.context !== "self" || !p.topic.endsWith("/set"))
+			c.receive(p.topic, p.payload, p.retain);
+	});
+	const pump = () => {
+		c.flush();
+		if (h.clock.now < 50000) h.at(h.clock.now + 25, pump);
+	};
+	pump();
+	h.run(3000);
+	h.at(40000, () => remote.dimmer("down")).run(40050);
+	const pressed = b.value.brightnessPct;
+	h.run(45000);
+	expect(b.value.brightnessPct).toBe(pressed);
+	const state = c.states.get("lamp");
+	if (!state) throw Error("Missing lamp");
+	settled(state, b.value, { brightnessPct: pressed });
+});
+
+test("external OFF respects fade and retries only once", () => {
+	const { mqtt, flush, sent, run } = harness();
+	mqtt(0, "zigbee2mqtt/l1", { state: "ON", brightness: 100 });
+	mqtt(1, "zigbee2mqtt/l1/set", { state: "OFF", transition: 2 });
+	mqtt(32000, "zigbee2mqtt/l1", { state: "ON" });
+	flush(32000, 32100);
+	expect(sent).toHaveLength(0);
+	for (const t of [32101, 70000, 110000]) {
+		mqtt(t, "zigbee2mqtt/l1", { state: "ON" });
+		run(t, { type: "tick", minute: 720 });
+		flush(t, t + 500);
+	}
+	expect(
+		sent.filter((s) => (s.value as { state?: string }).state === "OFF"),
+	).toHaveLength(1);
+	expect(sent.length).toBeGreaterThan(1);
+});
+test("long outage releases holds and short outage preserves them", () => {
+	const { mqtt, c } = harness();
+	const topic = "zigbee2mqtt/l1";
+	mqtt(0, topic, { state: "ON", brightness: 100 });
+	mqtt(1, `${topic}/set`, { brightness: 100 });
+	for (const [start, end] of [
+		[2, 100],
+		[101, 61000],
+	] as const) {
+		mqtt(start, `${topic}/availability`, "offline");
+		mqtt(end, `${topic}/availability`, "online");
+		mqtt(end + 1, topic, { state: "ON", brightness: 100 });
+		expect(Boolean(c.states.get("l1")?.overrides.brightnessPct)).toBe(
+			end === 100,
 		);
-		mqtt(5000, "zigbee2mqtt/l1/set", {
-			state: "ON",
-			color: { x: 0.7, y: 0.3 },
+	}
+});
+test("frontend presets, moves, steps and effects hold their axis", () => {
+	for (const key of [
+		"brightness_step",
+		"brightness_move",
+		"color_temp_step",
+		"color_temp_move",
+		"effect",
+		"color_temp",
+	]) {
+		const { mqtt, c } = harness();
+		mqtt(0, "zigbee2mqtt/l1/set", {
+			[key]: key === "effect" ? "blink" : key === "color_temp" ? "warm" : 10,
 		});
-		mqtt(5300, "zigbee2mqtt/l1", {
-			state: "ON",
-			brightness: 254,
-			color_mode: "xy",
-			color: { x: 0.7, y: 0.3 },
+		expect(Object.keys(c.states.get("l1")?.overrides ?? {})).toEqual([
+			key.startsWith("brightness") ? "brightnessPct" : "kelvin",
+		]);
+	}
+});
+test("bridge groups resolve by IEEE address and reject mismatches", () => {
+	const { mqtt, c } = harness();
+	const members = ids.map((id) => ({ ieee_address: `addr${id}` }));
+	mqtt(0, "zigbee2mqtt/bridge/groups", [
+		{ friendly_name: "all", members },
+		{ friendly_name: "extra", members: members.slice(0, 2) },
+	]);
+	mqtt(
+		1,
+		"zigbee2mqtt/bridge/devices",
+		members.map((m, i) => ({ ...m, friendly_name: ids[i] })),
+	);
+	mqtt(2, "zigbee2mqtt/extra/set", { brightness: 127 });
+	expect(
+		[...c.states.values()].map((s) => s.overrides.brightnessPct?.value),
+	).toEqual([50, 50, undefined, undefined]);
+	expect(() =>
+		mqtt(3, "zigbee2mqtt/bridge/groups", [
+			{ friendly_name: "all", members: members.slice(1) },
+		]),
+	).toThrow("mismatch");
+});
+test("mode changes hold colour and configured TTL expires", () => {
+	const { run, c } = session(
+		{ ...header(), config: { ...cfg, holdTtlMs: 100 } },
+		() => {},
+	);
+	for (const [at, color_mode] of [
+		[0, "ct"],
+		[1, "hs"],
+	] as const)
+		run(at, {
+			type: "mqtt",
+			topic: "zigbee2mqtt/l1",
+			value: { state: "ON", color_mode },
+			retained: false,
 		});
-		flush(5300, 7000);
-		expect(sent.filter((s) => s.at >= 5000)).toEqual([]);
-		expect(c.states.get("l1")?.overrides.kelvin).toBeDefined();
-	},
-);
-
-test.failing(
-	"a group power press stays one group send when a member holds colour",
-	() => {
-		const { sent, mqtt, flush } = harness({
-			lights: { l3: { kelvin: { value: 2700, until: null } } },
-		});
-		for (const id of ids) mqtt(10, `zigbee2mqtt/${id}`, { state: "OFF" }, true);
-		mqtt(1000, "zigbee2mqtt/btn", { action: "on" });
-		flush(1000, 2000);
-		expect(sent.map((s) => s.topic)).toEqual(["zigbee2mqtt/all/set"]);
-	},
-);
-
-test.failing(
-	"a dimmer press bound directly to the group is not reverted",
-	() => {
-		// The sim fuzz test ("seeded bound interleavings") does this and passes,
-		// because its invariants only check safety, not that a user change sticks.
-		const h = new House();
-		const b = h.light("lamp");
-		h.group("pair", "lamp");
-		const remote = h.remote("bound", "pair");
-		const c = new Controller(
-			config.parse({
-				...cfg,
-				lights: { lamp: { ...cfg.lights.l1 } },
-				groups: { pair: { topic: "pair", lights: ["lamp"] } },
-				remotes: {},
-			}),
-			(topic, value, retain) =>
-				h.mqtt.publish(topic, value, { retain, context: "self" }),
-			() => h.clock.now,
-			720,
-			{ sunrise: 360, sunset: 1080 },
-			() => {},
-		);
-		h.mqtt.subscribe("#", (p) => {
-			if (p.context !== "self" || !p.topic.endsWith("/set"))
-				c.receive(p.topic, p.payload, p.retain);
-		});
-		const pump = () => {
-			c.flush();
-			if (h.clock.now < 50000) h.at(h.clock.now + 25, pump);
-		};
-		pump();
-		h.run(3000);
-		h.at(40000, () => remote.dimmer("down")).run(40050);
-		const pressed = b.value.brightnessPct;
-		h.run(45000);
-		expect(b.value.brightnessPct).toBe(pressed);
-	},
-);
+	expect(c.states.get("l1")?.overrides.kelvin).toBeDefined();
+	run(101, { type: "tick", minute: 720 });
+	expect(c.states.get("l1")?.overrides).toEqual({});
+});

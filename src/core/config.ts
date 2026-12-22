@@ -15,6 +15,7 @@ export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 export const config = z
 	.strictObject({
+		holdTtlMs: z.number().positive().default(43200000),
 		stateFile: id.optional(),
 		recording: z
 			.strictObject({

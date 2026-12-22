@@ -65,16 +65,56 @@ export function privacy() {
 				) {
 					i.value = i.value.map((d) => ({
 						friendly_name: hash(String(d?.friendly_name)),
+						ieee_address: d?.ieee_address
+							? hash(String(d.ieee_address))
+							: undefined,
 						model_id: d?.model_id,
+					}));
+				} else if (
+					i.topic === "zigbee2mqtt/bridge/groups" &&
+					Array.isArray(i.value)
+				) {
+					i.value = i.value.map((g) => ({
+						friendly_name: hash(String(g.friendly_name)),
+						members: g.members.map((m: { ieee_address: string }) => ({
+							ieee_address: hash(m.ieee_address),
+						})),
 					}));
 				} else {
 					i.topic = [prefix, prefix === "gnomon" ? toggle(id) : hash(id), op]
 						.filter((x) => x !== undefined)
 						.join("/");
 					if (i.value && typeof i.value === "object") {
-						const { state, brightness, color_temp, last_seen, action } =
-							i.value as Record<string, unknown>;
-						i.value = { state, brightness, color_temp, last_seen, action };
+						const {
+							state,
+							brightness,
+							color_temp,
+							last_seen,
+							action,
+							color_mode,
+							brightness_step,
+							brightness_move,
+							color_temp_step,
+							color_temp_move,
+							transition,
+							color,
+							effect,
+						} = i.value as Record<string, unknown>;
+						i.value = {
+							state,
+							brightness,
+							color_temp,
+							last_seen,
+							action,
+							color_mode,
+							brightness_step,
+							brightness_move,
+							color_temp_step,
+							color_temp_move,
+							transition,
+							color: color !== undefined ? true : undefined,
+							effect: effect !== undefined ? true : undefined,
+						};
 					} else if (
 						!["ON", "OFF", "online", "offline"].includes(String(i.value))
 					)

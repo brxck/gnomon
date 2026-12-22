@@ -50,7 +50,7 @@ test("restart restores holds and switches before retained reconciliation", () =>
 		expect(state?.confirmed?.on).toBe(true);
 		expect(state?.overrides.brightnessPct).toEqual({
 			value: 50,
-			until: Infinity,
+			until: sample.header.at + 43200000,
 		});
 		expect(state?.sleep).toBe(true);
 		expect(next.c.switches.get("pause")).toBe(true);
@@ -65,7 +65,7 @@ test("sample replays and catches a changed profile", () => {
 	expect(result.differences).toEqual([]);
 	expect(result.violations).toEqual([]);
 	const other = structuredClone(sample.header.config);
-	for (const p of Object.values(other.profiles)) p.sleep.brightnessPct = 12;
+	for (const p of Object.values(other.profiles)) p.eveningPct = 12;
 	expect(replay(sample, other).differences.length).toBeGreaterThan(0);
 });
 test("redaction preserves bindings and cap stops at a complete frame", () =>

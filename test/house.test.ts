@@ -10,8 +10,11 @@ test("late echo", () => {
 	h.run(11900);
 	expect(manual.has("light.lamp")).toBe(true);
 	expect(() =>
-		invariants(h, "lamp", { off: false, override: true, userAction: false }),
-	).toThrow("Unattributed");
+		invariants(h, "lamp", {
+			off: false,
+			inferredDuringGrace: manual.has("light.lamp"),
+		}),
+	).toThrow("Hold during grace");
 });
 test("fade resurrection", () => {
 	const h = new House();
@@ -22,9 +25,7 @@ test("fade resurrection", () => {
 	).run(1960);
 	expect(b.value.on).toBe(false);
 	h.run(2100);
-	expect(() =>
-		invariants(h, "lamp", { off: true, override: false, userAction: true }),
-	).toThrow("turn-on");
+	expect(() => invariants(h, "lamp", { off: true })).toThrow("turn-on");
 });
 test("burst flood", () => {
 	const h = new House();
@@ -32,9 +33,7 @@ test("burst flood", () => {
 	naive(h);
 	h.run(3100);
 	expect(h.attempts.filter((a) => a.result === "BUFFER_FULL")).toHaveLength(57);
-	expect(() =>
-		invariants(h, "0", { off: false, override: false, userAction: false }),
-	).toThrow("budget");
+	expect(() => invariants(h, "0", { off: false })).toThrow("budget");
 });
 test("binding flash", () => {
 	const h = new House();
@@ -146,8 +145,6 @@ test("replay bound actions with loss and jitter", () => {
 			(h) =>
 				invariants(h, "lamp", {
 					off: false,
-					override: false,
-					userAction: true,
 				}),
 		);
 		return trace;

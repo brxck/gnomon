@@ -43,7 +43,11 @@ export function restore(c: Controller, saved: Snapshot) {
 		}
 		for (const axis of ["brightnessPct", "kelvin"] as const) {
 			const h = saved.lights[id]?.[axis];
-			if (h) s.overrides[axis] = { value: h.value, until: h.until ?? Infinity };
+			if (h)
+				s.overrides[axis] = {
+					value: h.value,
+					until: Math.min(h.until ?? Infinity, c.now() + s.holdTtlMs),
+				};
 		}
 		const room = c.config.lights[id]?.room;
 		c.pass(id, {

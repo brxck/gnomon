@@ -87,6 +87,7 @@ client.on("connect", () => {
 		[
 			"zigbee2mqtt/+",
 			"zigbee2mqtt/bridge/devices",
+			"zigbee2mqtt/bridge/groups",
 			"zigbee2mqtt/+/availability",
 			"zigbee2mqtt/+/set",
 			"gnomon/+/set",
