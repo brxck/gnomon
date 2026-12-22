@@ -202,8 +202,8 @@ function NowCard({ store }: { store: Store }) {
 		: first
 			? [{ ...first, label: "Sunrise tomorrow", in: "" }]
 			: [];
-	// A house epoch for the date label: now in local minutes is house.minute.
-	const at = Date.now();
+	// The service clock, for the date label.
+	const at = store.serviceNow();
 	return (
 		<section class="card now" aria-labelledby="now-h">
 			<h2 id="now-h" class="sr">

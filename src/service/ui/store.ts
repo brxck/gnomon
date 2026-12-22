@@ -17,6 +17,9 @@ export function createStore() {
 	const broker = signal<Events["broker"]>({ connected: false, ready: false });
 	const log = signal<Log[]>([]);
 	const offset = signal(0);
+	// Service clock minus browser clock, so local events use service time.
+	let skew = 0;
+	const serviceNow = () => Date.now() + skew;
 	const link = signal<Link>("connecting");
 	// When the stream or the broker went down, in epoch ms.
 	const lost = signal<{ stream?: number; broker?: number }>({});
@@ -52,6 +55,7 @@ export function createStore() {
 			broker.value = s.broker;
 			log.value = s.log.slice(-LOG);
 			offset.value = offsetMinutes(s.now, s.house.minute);
+			skew = s.now - Date.now();
 			if (s.broker.connected)
 				lost.value = { ...lost.peek(), broker: undefined };
 			loaded.value = true;
@@ -60,7 +64,7 @@ export function createStore() {
 	function apply<K extends keyof Events>(
 		name: K,
 		data: Events[K],
-		at = Date.now(),
+		at = serviceNow(),
 	) {
 		switch (name) {
 			case "snapshot":
@@ -94,7 +98,7 @@ export function createStore() {
 				return;
 		}
 	}
-	function streamState(state: Link, at = Date.now()) {
+	function streamState(state: Link, at = serviceNow()) {
 		batch(() => {
 			if (state === "down" && link.peek() !== "down")
 				lost.value = { ...lost.peek(), stream: at };
@@ -140,6 +144,7 @@ export function createStore() {
 		snapshot,
 		streamState,
 		optimistic,
+		serviceNow,
 	};
 }
 export type Store = ReturnType<typeof createStore>;
