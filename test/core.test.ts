@@ -86,7 +86,7 @@ test("flood coalesces by light and user goes first", () => {
 test("fade-out reports on and ignores competing writes", () => {
 	const s = new Scenario(start());
 	s.bulb.send({ power: false, user: true, transition: 700 });
-	s.pass({ type: "ha", power: false, set: {} });
+	s.pass({ type: "external", power: false, set: {} });
 	s.bulb.send({ power: true, user: true, transition: 0 });
 	s.run(ticks(0, 3), 3000);
 	expect(s.sent).toHaveLength(0);
@@ -108,8 +108,8 @@ test("random interleavings preserve manual intent", () => {
 				fc.constantFrom<Event>(
 					tick,
 					manual,
-					{ type: "ha", set: { kelvin: 2600 }, context: "demo" },
-					{ type: "ha", set: { brightnessPct: 20 } },
+					{ type: "external", set: { kelvin: 2600 } },
+					{ type: "external", set: { brightnessPct: 20 } },
 					{ type: "sleep", sleep: true },
 					{ type: "availability", available: false },
 					{ type: "availability", available: true },
@@ -133,17 +133,16 @@ test("random interleavings preserve manual intent", () => {
 		),
 	);
 });
-test("HA context and expiry", () => {
-	const e = { type: "ha", set: { kelvin: 2500 }, ttl: 100 } as const;
-	expect(reduce(start(), e, 0).state.overrides).toEqual({});
-	const s = reduce(start(), { ...e, context: "demo" }, 0).state;
+test("external hold and expiry", () => {
+	const e = { type: "external", set: { kelvin: 2500 }, ttl: 100 } as const;
+	const s = reduce(start(), e, 0).state;
 	expect(s.overrides.kelvin).toBeDefined();
 	expect(reduce(s, tick, 100).state.overrides).toEqual({});
 });
-test("demo group binding and HA action", () => {
+test("demo group binding", () => {
 	const c = config.parse({
 		profiles: { day: {} },
-		rooms: { tower: { profile: "day", sleepEntity: "input_boolean.demo" } },
+		rooms: { tower: { profile: "day" } },
 		lights: {
 			lamp: { room: "tower", coordinator: "bridge", capabilities: caps },
 		},
@@ -151,7 +150,6 @@ test("demo group binding and HA action", () => {
 		remotes: {
 			wand: {
 				tap: { group: "all", power: true },
-				hold: { haAction: "scene.turn_on" },
 			},
 		},
 	});
@@ -160,7 +158,6 @@ test("demo group binding and HA action", () => {
 		lights: ["lamp"],
 		power: true,
 	});
-	expect(bind(c, "wand", "hold")).toEqual({ haAction: "scene.turn_on" });
 });
 test("manual action gets the next slot and retries after a busy fade", () => {
 	const s = new Scenario(start());

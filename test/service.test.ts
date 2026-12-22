@@ -10,8 +10,8 @@ function start(h: House, stage = false, offset = 0) {
 		verifiedModels: ["Hue White Ambiance"],
 		profiles: { day: {} },
 		rooms: {
-			a: { profile: "day", sleepEntity: "a" },
-			b: { profile: "day", sleepEntity: "b" },
+			a: { profile: "day" },
+			b: { profile: "day" },
 		},
 		lights: Object.fromEntries(
 			[...h.bulbs].map(([id, b]) => [
@@ -50,14 +50,14 @@ function start(h: House, stage = false, offset = 0) {
 	const c = new Controller(
 		cfg,
 		(topic, value, retain) =>
-			h.mqtt.publish(topic, value, { retain, context: "self" }),
+			h.mqtt.publish(topic, value, { retain, local: true }),
 		() => h.clock.now,
 		0,
 		{ sunrise: 360, sunset: 1080 },
 		() => {},
 	);
 	const stop = h.mqtt.subscribe("#", (p) => {
-		if (p.context !== "self" || !p.topic.endsWith("/set"))
+		if (!p.local || !p.topic.endsWith("/set"))
 			c.receive(p.topic, p.payload, p.retain);
 	});
 	let running = true;
@@ -225,7 +225,7 @@ test("seeded bound interleavings with loss and jitter", () => {
 			},
 			(h) => {
 				if (service) safe(service, h);
-				if (h.attempts.at(-1)?.set.state) throw Error("Adaptive power");
+				if (h.attempts.at(-1)?.set.state) throw Error("Automatic power");
 			},
 		);
 		const bulb = house.bulbs.get("lamp");

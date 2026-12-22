@@ -1,57 +1,33 @@
 # Gnomon
 
-Gnomon is an early TypeScript project for a standalone Bun lighting service.
-It aims to keep lights adapting through the day while giving a button press
-priority and leaving manual changes alone until the light turns off.
+Gnomon runs on Bun and controls Zigbee2MQTT lights over MQTT. It adjusts
+colour temperature with the height of the sun and brightness with the
+room’s schedule. A manual change holds just that setting, so changing
+brightness can leave colour on the curve. Automatic updates omit power.
 
-This first version runs in simulation. Live Zigbee2MQTT and Home Assistant
-WebSocket adapters, presence handling and a service entry point are future work.
-No Home Assistant custom component is planned.
+## Room profiles
 
-## Try it
+Choose a named profile for each room. An empty profile uses these defaults.
 
-Run `bun install --frozen-lockfile`, `bun run check` and `bun test`.
-The fictional tower in test/core.test.ts shows the config and timeline API.
+- Colour moves smoothly from 2200 K at −6° elevation to 5500 K at 45°.
+  Set `kelvin` to a pair of limits and `fullDayElevation` to a positive
+  angle up to 90°. Low winter sun can keep a room warmer all day.
+- Brightness rises from `eveningPct` (20%) to full over 90 minutes after
+  sunrise. It eases back down over `dimMinutes` (180) ending at `bedtime`
+  (1380 local minutes, or 23:00). Enable `warmOnDim` to warm the colour
+  as brightness falls.
+- For `sunrise` and `sunset`, Gnomon adds `offset` in minutes before
+  applying `earliest` and `latest` in local minutes. Moving a crossing
+  stretches the solar schedule on either side while keeping noon fixed.
+  During polar day or night colour follows elevation directly.
+  Fixed schedules use a sine arc peaking at 45° halfway between events.
+- Sleep selects `sleep` (2200 K and 5%). Manual holds still take priority.
+  Rooms only need a profile. Remove obsolete sleep entity IDs and map
+  remote actions to lights, groups or room sleep controls.
 
-## How it works
+## Running the service
 
-- src/curve takes local minutes since midnight and finite sunrise and sunset
-  minutes supplied by the caller. Apply offsets before clamping. For polar
-  day supply 0 and 1440, for polar night supply 720 twice. The default bounds
-  keep at least four hours of daylight. The temperature blends a solar
-  parabola with a tanh ramp. Brightness rises around dawn and dims over
-  three hours to 20% by 23:00. Reducing light exposure matters even with
-  warm bulbs. These defaults are adjustable, with no medical claims.
-  A room sleep switch selects a separate target. Manual axes take precedence.
-- src/core/config.ts validates profiles, rooms, model capabilities, groups
-  and buttons. Resolve a group button once for a single power publish and
-  use member reports for individual adaptation. Only enable execute_if_off
-  for verified models. A staged command means colour temperature with
-  color_options.execute_if_off enabled. Adaptive writes must omit power
-  and use a transport that preserves the off state.
-- Start each light with initial and feed in retained reports. Overrides
-  are in memory and cannot be reconstructed from a retained value alone.
-  Use milliseconds on one clock for events, report observation time,
-  transitions and optional override TTL. Normalize HA context to a user ID
-  only for user calls. HA executes its own calls. Remote actions produce
-  commands. Reports alone never imply intent.
-- Keep the reasons and commands returned on every pass. Update one Queue
-  per coordinator with each light's latest decision. Feed sent events back
-  at dispatch. Each axis records the request and its matching report.
-  Allow transition time, report latency and 30 seconds before correcting
-  an unexplained mismatch. Off reports release manual control. Unavailability
-  preserves it.
-- src/sim schedules a single bulb per scenario. A separate queue test
-  exercises multiple lights. A user action gets the next available slot
-  ahead of drift, FIFO among users. A busy bulb can ignore that first
-  attempt. A later pass retries after the known transition. Convergence
-  assumes stable targets, continued ticks and eventual delivery.
-
-## License
-
-MIT. See NOTICE for the Adaptive Lighting curve attribution.
-
-## MQTT controller
+Install dependencies with `bun install --frozen-lockfile`.
 
 Run `MQTT_URL=mqtt://localhost bun src/service/main.ts config.json` with an
 MQTT 5 broker, retained Z2M device states and bridge inventory. Set an explicit IANA
@@ -82,14 +58,13 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config value.
 
 Example config.json using fictional MQTT names (one topic segment each).
-Group lists must match the actual Z2M groups. The service uses MQTT
-discovery instead of calling sleepEntity or legacy haAction mappings.
+Group lists must match the actual Z2M groups.
 
 ```json
 {
   "latitude": 40, "longitude": -75, "timezone": "America/New_York",
   "profiles": {"day": {}},
-  "rooms": {"zone": {"profile": "day", "sleepEntity": "sleep_zone"}},
+  "rooms": {"zone": {"profile": "day"}},
   "verifiedModels": [],
   "lights": {
     "lamp": {
@@ -119,8 +94,8 @@ ten seconds. Avoid duplicate direct bindings for mapped actions. External
 JSON /set brightness and color_temp writes count as manual intent. MQTT.js
 uses MQTT 5 No Local to exclude our writes. Reports alone (including
 physical changes without an action or /set) cannot identify intent.
-Enable Z2M last_seen for stale report ordering. Restart restores power,
-readings and retained controls, but loses in-memory manual claims.
+Enable Z2M last_seen for stale report ordering. Restart reads power,
+readings and retained controls from MQTT.
 
 Use a converter supporting state=null for brightness without power
 (genLevelCtrl moveToLevel). Only after verifying off-state colour on the
@@ -166,8 +141,8 @@ The first line contains config, initial switches and holds, time and sun.
 Each subsequent line pairs an MQTT input, tick or flush with its decisions.
 
 Raw recordings include MQTT payloads and config. Redaction uses a fresh
-in-memory HMAC key per capture for friendly names and binding IDs, removes
-HA action data and limits MQTT payload fields. Inspect before sharing.
+in-memory HMAC key per capture for friendly names and binding IDs
+and limits MQTT payload fields. Inspect before sharing.
 Times, behavior, model IDs and button actions remain visible.
 
 ```sh
@@ -211,3 +186,7 @@ The response contains the updated light state. GET /api/status exposes the same
 under the usual pause, availability, manual hold, staging and radio limits.
 Runtime values persist in the state file and take precedence over config.
 Send zero to disable correction.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

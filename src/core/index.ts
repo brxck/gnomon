@@ -27,8 +27,7 @@ export type Event =
 	| { type: "availability"; available: boolean }
 	| { type: "sleep"; sleep: boolean }
 	| {
-			type: "remote" | "ha" | "external";
-			context?: string;
+			type: "remote" | "external";
 			set: Patch;
 			power?: boolean;
 			ttl?: number;
@@ -213,31 +212,28 @@ export function reduce(previous: State, e: Event, now: number) {
 			break;
 		}
 		case "external":
-		case "ha":
 		case "remote": {
 			s.retry = undefined;
 			if (e.power !== undefined) {
 				s.stopping = !e.power;
 				s.stopUntil = now + (e.transition ?? 0) + c.reportLatencyMs + graceMs;
 			}
-			if (e.type !== "ha" || e.context) {
-				for (const a of axes) {
-					const value =
-						e.set[a] ??
-						(e.hold?.includes(a)
-							? (s.confirmed?.[a] ?? s.desired[a])
-							: undefined);
-					if (value !== undefined)
-						s.overrides[a] = {
-							value,
-							since: now,
-							source: e.type,
-							until: now + (e.ttl ?? s.holdTtlMs),
-						};
-				}
-				if (e.type === "remote")
-					user = { ...e.set, power: e.power, user: true, transition: 0 };
+			for (const a of axes) {
+				const value =
+					e.set[a] ??
+					(e.hold?.includes(a)
+						? (s.confirmed?.[a] ?? s.desired[a])
+						: undefined);
+				if (value !== undefined)
+					s.overrides[a] = {
+						value,
+						since: now,
+						source: e.type,
+						until: now + (e.ttl ?? s.holdTtlMs),
+					};
 			}
+			if (e.type === "remote")
+				user = { ...e.set, power: e.power, user: true, transition: 0 };
 			break;
 		}
 	}
