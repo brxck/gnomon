@@ -90,6 +90,7 @@ function dispatch(input: Input) {
 const api = await serve(c, dispatch, header.minute, {
 	port: Number(process.env["PORT"] ?? 8080),
 	token: process.env["GNOMON_TOKEN"],
+	hot: true,
 });
 for (const topic of [
 	"zigbee2mqtt/+",

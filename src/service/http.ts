@@ -25,6 +25,8 @@ export async function serve(
 		port?: number;
 		hosts?: string[] | undefined;
 		token?: string | undefined;
+		// Serve the page through Bun's dev server with hot reload.
+		hot?: boolean;
 	} = {},
 ) {
 	let minute = initialMinute;
@@ -164,23 +166,39 @@ export async function serve(
 			path === "/calibration" ? c.states.get(light) : read().lights[light],
 		);
 	}
-	// Direct HTMLBundle routes bypass the request guard. Bundle once and
-	// put the same guard in front of every generated asset.
-	const build = await Bun.build({ entrypoints: [index.index], minify: true });
+	const hostname = options.hostname ?? "127.0.0.1";
+	const port = options.port ?? 8080;
+	// Hot reload serves the page as a direct HTMLBundle route, which bypasses
+	// the request guard, so it is for development on loopback only.
+	if (options.hot && hostname !== "127.0.0.1")
+		throw Error("Hot reload only binds to 127.0.0.1");
+	// Otherwise bundle once and put the same guard in front of every asset.
+	const build = options.hot
+		? undefined
+		: await Bun.build({ entrypoints: [index.index], minify: true });
 	const assets = new Map(
-		build.outputs.map((file) => [
+		(build?.outputs ?? []).map((file) => [
 			file.path === "./index.html" ? "/" : file.path.slice(1),
 			file,
 		]),
 	);
-	const server = Bun.serve<undefined>({
-		hostname: options.hostname ?? "127.0.0.1",
-		port: options.port ?? 8080,
-		development: false,
-		maxRequestBodySize: 16384,
-		routes: { "/": handle },
-		fetch: handle,
-	});
+	const server = options.hot
+		? Bun.serve<undefined>({
+				hostname,
+				port,
+				development: { hmr: true, console: false },
+				maxRequestBodySize: 16384,
+				routes: { "/": index },
+				fetch: handle,
+			})
+		: Bun.serve<undefined>({
+				hostname,
+				port,
+				development: false,
+				maxRequestBodySize: 16384,
+				routes: { "/": handle },
+				fetch: handle,
+			});
 	return {
 		server,
 		connection(connected: boolean, ready: boolean) {

@@ -106,8 +106,18 @@ function App({ store }: { store: Store }) {
 }
 
 const live = createStore();
-effect(() => {
+const unmark = effect(() => {
 	document.documentElement.classList.toggle("offline", live.offline.value);
 });
-connect(live);
+const close = connect(live);
 render(<App store={live} />, document.body);
+// Under `bun run dev`, swap edited modules in place. The bundle for the
+// service drops this block.
+if (import.meta.hot) {
+	import.meta.hot.dispose(() => {
+		close();
+		unmark();
+		render(null, document.body);
+	});
+	import.meta.hot.accept();
+}
