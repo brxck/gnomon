@@ -1,0 +1,23 @@
+services:
+  gnomon:
+    build: .
+    restart: unless-stopped
+    environment:
+      MQTT_URL: mqtt://broker:1883
+      TZ: America/New_York
+      GNOMON_ALLOWED_HOSTS: gnomon.example.com
+      GNOMON_TOKEN_FILE: /run/secrets/gnomon_token
+    volumes:
+      - ./config.json:/config/config.json:ro
+      - gnomon-data:/data
+    secrets:
+      - gnomon_token
+    ports:
+      - 127.0.0.1:8080:8080
+
+volumes:
+  gnomon-data:
+
+secrets:
+  gnomon_token:
+    file: ./gnomon_token.txt
