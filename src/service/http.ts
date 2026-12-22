@@ -1,0 +1,201 @@
+import { z } from "zod";
+import type { Controller } from "./controller";
+import type { Decision, Input } from "./session";
+import { type Events, mode, snapshot } from "./status";
+import index from "./ui/index.html";
+
+const setMode = z.strictObject({ room: z.string().min(1).optional(), mode });
+const calibration = z.strictObject({
+	light: z.string().min(1),
+	cctOffsetK: z
+		.number()
+		.multipleOf(25)
+		.transform((k) => Math.max(-1000, Math.min(1000, k))),
+});
+const encode = new TextEncoder();
+function event<K extends keyof Events>(key: K, data: Events[K]) {
+	return encode.encode(`event: ${key}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+export async function serve(
+	c: Controller,
+	dispatch: (input: Input) => void,
+	minute: number,
+	options: {
+		hostname?: string;
+		port?: number;
+		hosts?: string[];
+		token?: string;
+	} = {},
+) {
+	const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
+	let broker = { connected: false, ready: false };
+	const read = () => snapshot(c, broker, minute);
+	let previous = read();
+	function send(bytes: Uint8Array) {
+		for (const client of clients) {
+			if ((client.desiredSize ?? 0) <= 0) {
+				clients.delete(client);
+				client.close();
+			} else client.enqueue(bytes);
+		}
+	}
+	let dirty = false;
+	const pending: Events["log"][] = [];
+	function flush() {
+		if (!dirty || !clients.size) return;
+		dirty = false;
+		const next = read();
+		const changed = (a: unknown, b: unknown) =>
+			JSON.stringify(a) !== JSON.stringify(b);
+		if (changed(previous.house, next.house)) send(event("house", next.house));
+		for (const r of Object.values(next.rooms))
+			if (changed(previous.rooms[r.id], r)) send(event("room", r));
+		for (const l of Object.values(next.lights))
+			if (changed(previous.lights[l.id], l)) send(event("light", l));
+		for (const item of pending) send(event("log", item));
+		pending.length = 0;
+		previous = next;
+	}
+	const timer = setInterval(flush, 100);
+	const heartbeat = setInterval(
+		() => send(encode.encode(": heartbeat\n\n")),
+		15000,
+	);
+	function stream() {
+		flush();
+		const initial = read();
+		previous = initial;
+		pending.length = 0;
+		let client: ReadableStreamDefaultController<Uint8Array>;
+		const body = new ReadableStream<Uint8Array>(
+			{
+				start(controller) {
+					client = controller;
+					clients.add(client);
+					client.enqueue(event("snapshot", initial));
+				},
+				cancel() {
+					clients.delete(client);
+				},
+			},
+			new ByteLengthQueuingStrategy({ highWaterMark: 1024 * 1024 }),
+		);
+		return new Response(body, {
+			headers: {
+				"Content-Type": "text/event-stream",
+				"Cache-Control": "no-cache, no-transform",
+				"X-Accel-Buffering": "no",
+			},
+		});
+	}
+	const hosts = options.hosts ?? ["127.0.0.1", "localhost"];
+	const error = (status: number) =>
+		Response.json({ error: status }, { status });
+	async function handle(req: Request, server: Bun.Server<undefined>) {
+		const host = req.headers.get("host")?.toLowerCase();
+		const origin = req.headers.get("origin");
+		if (
+			!host ||
+			!hosts.includes(host.replace(/:\d+$/, "")) ||
+			(origin !== null &&
+				origin !== `http://${host}` &&
+				origin !== `https://${host}`)
+		)
+			return error(403);
+		const path = new URL(req.url).pathname;
+		if (req.method === "GET") {
+			if (
+				path === "/api/status" ||
+				(path === "/" &&
+					req.headers.get("accept")?.includes("application/json"))
+			)
+				return Response.json(read());
+			if (path === "/api/events") {
+				server.timeout(req, 0);
+				return stream();
+			}
+			const asset = assets.get(path);
+			return asset ? new Response(asset) : error(404);
+		}
+		if (
+			options.token &&
+			req.headers.get("authorization") !== `Bearer ${options.token}`
+		)
+			return error(401);
+		if (req.method === "DELETE" && path.startsWith("/api/calibration/")) {
+			let light: string;
+			try {
+				light = decodeURIComponent(path.slice("/api/calibration/".length));
+			} catch {
+				return error(400);
+			}
+			if (!c.states.has(light)) return error(404);
+			dispatch({
+				type: "calibrate",
+				light,
+				cctOffsetK: c.config.lights[light]?.cctOffsetK ?? 0,
+				reset: true,
+			});
+			return Response.json(read().lights[light]);
+		}
+		if (req.method !== "PUT") return error(405);
+		if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+			return error(415);
+		const body = await req.json().catch(() => null);
+		if (path === "/api/mode") {
+			const result = setMode.safeParse(body);
+			if (!result.success) return error(400);
+			const { room } = result.data;
+			if (room && !Object.hasOwn(c.config.rooms, room)) return error(404);
+			dispatch({ type: "mode", ...result.data });
+			const status = read();
+			return Response.json(room ? status.rooms[room] : status.house);
+		}
+		if (path !== "/calibration" && path !== "/api/calibration")
+			return error(404);
+		const result = calibration.safeParse(body);
+		if (!result.success) return error(400);
+		const { light } = result.data;
+		if (!c.states.has(light)) return error(404);
+		dispatch({ type: "calibrate", ...result.data });
+		return Response.json(
+			path === "/calibration" ? c.states.get(light) : read().lights[light],
+		);
+	}
+	// Direct HTMLBundle routes bypass the request guard. Bundle once and
+	// put the same guard in front of every generated asset.
+	const build = await Bun.build({ entrypoints: [index.index], minify: true });
+	const assets = new Map(
+		build.outputs.map((file) => [
+			file.path === "./index.html" ? "/" : file.path.slice(1),
+			file,
+		]),
+	);
+	const server = Bun.serve<undefined>({
+		hostname: options.hostname ?? "127.0.0.1",
+		port: options.port ?? 8080,
+		development: false,
+		maxRequestBodySize: 16384,
+		routes: { "/": handle },
+		fetch: handle,
+	});
+	return {
+		server,
+		connection(connected: boolean, ready: boolean) {
+			broker = { connected, ready };
+			send(event("broker", broker));
+		},
+		update(input: Input, decisions: Decision[]) {
+			if (input.type === "tick") minute = input.minute;
+			if (!clients.size) return;
+			dirty = true;
+			for (const { at, id, event, reasons, offsetK } of decisions)
+				if (event !== "tick") pending.push({ at, id, event, reasons, offsetK });
+		},
+		stop() {
+			clearInterval(timer);
+			clearInterval(heartbeat);
+			return server.stop(true);
+		},
+	};
+}

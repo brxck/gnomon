@@ -62,8 +62,24 @@ Startup and offset changes log the UTC offset in minutes. For fixed times,
 set both SUNRISE and SUNSET to local minutes after midnight (for example
 360 and 1080). Coordinates are optional in fixed mode. The controller
 ticks every ten seconds and dispatches at most once per 100 ms per radio.
-GET http://127.0.0.1:8080/ (PORT configurable) returns readiness, light
-states and the last 512 decisions. Decisions also go to stdout.
+The status server listens on `127.0.0.1:8080` by default. Set `GNOMON_HOST`
+and `PORT` to change the bind address. For Docker use `0.0.0.0` and restrict
+network access. `GNOMON_ALLOWED_HOSTS` replaces the comma-separated hostname
+list `localhost,127.0.0.1`. Preserve Host through a reverse proxy. HTTP and
+HTTPS origins must match Host including port. Reads expose household state.
+Set `GNOMON_TOKEN` or `GNOMON_TOKEN_FILE` to require an Authorization header
+with `Bearer <token>` on writes. Use TLS at the proxy.
+
+- `GET /api/status` returns the snapshot (also `/` with `Accept: application/json`).
+  See `Status` and `Events` in `src/service/status.ts`. Times are epoch ms,
+  curve times are local minutes from midnight. Decisions also go to stdout.
+- `GET /api/events` streams a snapshot followed by replacement light and room
+  records keyed by id, house and broker updates, and individual log entries.
+  Disable proxy buffering. Reconnecting gets a fresh snapshot.
+- `PUT /api/mode` takes JSON like `{"room":"zone","mode":"sleep"}`. Omit room
+  to set every room. Modes are `following`, `sleep` and `paused`.
+- `PUT /api/calibration` and the legacy `/calibration` accept 25 K steps,
+  capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config value.
 
 Example config.json using fictional MQTT names (one topic segment each).
 Group lists must match the actual Z2M groups. The service uses MQTT
@@ -190,7 +206,7 @@ curl -X PUT http://127.0.0.1:8080/calibration \
   -d '{"light":"Lamp","cctOffsetK":-150}'
 ```
 
-The response contains the updated light state. GET / exposes the same
+The response contains the updated light state. GET /api/status exposes the same
 `cctOffsetK` and `desired.kelvin` under `lights.Lamp`. Changes queue immediately
 under the usual pause, availability, manual hold, staging and radio limits.
 Runtime values persist in the state file and take precedence over config.

@@ -70,7 +70,7 @@ export class Controller {
 		["pause", false],
 		["sleep", false],
 	]);
-	log: unknown[] = [];
+	log: import("./session").Decision[] = [];
 	holds = new Map<
 		string,
 		{ step: number; next: number; period: number; end: number }
@@ -155,6 +155,7 @@ export class Controller {
 			at: now,
 			id,
 			event: event.type,
+			offsetK: event.type === "calibrate" ? event.cctOffsetK : undefined,
 			reasons,
 			target: state.desired,
 			reported: state.confirmed,
@@ -177,10 +178,45 @@ export class Controller {
 			);
 		}
 	}
+	mode(mode: "following" | "paused" | "sleep", room?: string) {
+		// Split a global override into room switches before changing one room.
+		const updates = new Map<string, boolean>();
+		for (const id of Object.keys(this.config.rooms)) {
+			const selected = room === id;
+			updates.set(
+				`adapt_${id}`,
+				selected
+					? mode !== "paused"
+					: !room ||
+							(!this.switches.get("pause") &&
+								!!this.switches.get(`adapt_${id}`)),
+			);
+			updates.set(
+				`sleep_${id}`,
+				selected
+					? mode === "sleep"
+					: !!room &&
+							!!(
+								this.switches.get("sleep") || this.switches.get(`sleep_${id}`)
+							),
+			);
+		}
+		updates.set("pause", !room && mode === "paused");
+		updates.set("sleep", !room && mode === "sleep");
+		for (const [key, on] of updates)
+			if (this.switches.get(key) !== on) {
+				this.switches.set(key, on);
+				this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
+			}
+		this.applyModes();
+	}
 	toggle(key: string, on: boolean) {
 		if (!this.switches.has(key)) return;
 		this.switches.set(key, on);
 		this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
+		this.applyModes();
+	}
+	private applyModes() {
 		for (const [id, l] of Object.entries(this.config.lights))
 			this.pass(id, {
 				type: "sleep",
