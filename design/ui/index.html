@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · UI design</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<header class="bar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 12L5 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12 2v10" stroke="var(--warn)" stroke-width="2.2" stroke-linecap="round"/></svg>Gnomon</a><nav aria-label="Theme"><a href="?theme=light" id="tl">Light</a><a href="?theme=dark" id="td">Dark</a></nav></header>
+<main class="stack">
+<div><h1>UI design mocks</h1><p class="muted" style="max-width:62ch">Three screens: the live status page, the day timeline report and the curve preview. Sample data is fictional. Every page follows the system light or dark setting; add <code>?theme=dark</code> or <code>?theme=light</code> to force one. Design notes and the build plan are in <code>NOTES.md</code>.</p></div>
+<h2>Status</h2>
+<div class="index-grid">
+<a class="card" href="status-midday.html"><img alt="" src="shots/status-midday-phone-light.png"><b>Midday</b><p>Daylight, everything following, two lights pre-staged while off.</p></a>
+<a class="card" href="status-evening.html"><img alt="" src="shots/status-evening-phone-light.png"><b>Evening</b><p>Evening dim in progress, two lights held on brightness.</p></a>
+<a class="card" href="status-held.html"><img alt="" src="shots/status-held-phone-light.png"><b>Held light</b><p>Desk lamp held on brightness: why, since when, what still follows, how it releases.</p></a>
+<a class="card" href="status-sleep.html"><img alt="" src="shots/status-sleep-phone-light.png"><b>Sleep on</b><p>Bedroom in sleep mode, Kitchen paused.</p></a>
+<a class="card" href="status-offline.html"><img alt="" src="shots/status-offline-phone-light.png"><b>Unavailable</b><p>Broker lost, two lights offline with a kept hold, one never reported.</p></a>
+<a class="card" href="status-empty.html"><img alt="" src="shots/status-empty-phone-light.png"><b>Empty</b><p>First run with no lights configured.</p></a>
+</div>
+<h2>Timeline report</h2>
+<div class="index-grid">
+<a class="card" href="timeline.html"><img alt="" src="shots/timeline-phone-light.png"><b>Full day</b><p>Per room and light: target vs reported, holds, sleep, every marker.</p></a>
+<a class="card" href="timeline-problems.html"><img alt="" src="shots/timeline-problems-phone-light.png"><b>Only problems</b><p>Divergence, late reports, a replay diff and an invariant violation. Quiet lights fold away.</p></a>
+</div>
+<h2>Curve preview</h2>
+<div class="index-grid">
+<a class="card" href="curve.html"><img alt="" src="shots/curve-phone-light.png"><b>Today’s curve</b><p>Brightness and colour with sunrise, sunset, evening dim and bedtime, and a scrubber.</p></a>
+<a class="card" href="curve.html?profile=nursery&amp;t=1140"><img alt="" src="shots/curve-nursery-phone-light.png"><b>Another profile</b><p>Earlier bedtime and warm-on-dim, for comparing settings.</p></a>
+</div>
+</main>
+<script>
+const t = new URLSearchParams(location.search).get("theme");
+if (t) {
+	document.documentElement.dataset.theme = t;
+	for (const a of document.querySelectorAll("main a")) a.href += (a.href.includes("?") ? "&" : "?") + "theme=" + t;
+	document.getElementById(t === "dark" ? "td" : "tl").setAttribute("aria-current", "page");
+}
+for (const img of document.querySelectorAll("img")) {
+	if (t === "dark") img.src = img.src.replace("-light.png", "-dark.png");
+	img.onerror = () => img.remove();
+}
+</script>
+</body>
+</html>

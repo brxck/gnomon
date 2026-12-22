@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Status (held light)</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { fmtK, defaults as p, status, target } from "./mock.js";
+
+const sun = { sunrise: 372, sunset: 1084 };
+const minute = 1275;
+const t = target(p, minute, sun);
+status({
+	dateLabel: "Tue 22 Dec",
+	minute,
+	sun,
+	conn: { ok: true, text: "Live" },
+	switches: { pause: false, sleep: false },
+	rooms: [
+		{ id: "study", name: "Study", lights: [
+			{ name: "Desk lamp", state: "held", focus: true, brightnessPct: 40, kelvin: t.kelvin,
+				held: [{ axis: "brightness", since: "19:12", by: "Desk switch" }],
+				detail: [
+					["Brightness", "Held at 40% <span class='faint'>· curve says " + Math.round(t.brightnessPct) + "%</span>"],
+					["Colour", "Following · " + fmtK(t.kelvin) + " K"],
+					["Held since", "19:12 · Desk switch, dim step"],
+					["Releases", "When the lamp is turned off"],
+				] },
+		] },
+		{ id: "living", name: "Living room", lights: [
+			{ name: "Floor lamp", state: "following", ...t },
+			{ name: "Ceiling", state: "held", brightnessPct: 70, kelvin: 2700, held: [{ axis: "brightness", since: "20:41", by: "Living room remote" }, { axis: "colour", since: "20:41", by: "Living room remote" }] },
+			{ name: "Reading lamp", state: "following", ...t },
+		] },
+		{ id: "kitchen", name: "Kitchen", lights: [
+			{ name: "Ceiling", state: "off" },
+			{ name: "Counter strip", state: "following", ...t },
+		] },
+	],
+	events: [
+		{ at: "21:10", icon: "command", text: `Floor lamp and Reading lamp dimmed to ${Math.round(t.brightnessPct)}%`, why: "Desk lamp and Living room ceiling skipped: brightness held" },
+		{ at: "20:41", icon: "switch", text: "Living room remote: scene “Reading” on Ceiling" },
+		{ at: "20:41", icon: "hold", text: "Living room ceiling held on brightness and colour" },
+		{ at: "19:12", icon: "switch", text: "Desk switch: dimmed to 40%" },
+		{ at: "19:12", icon: "hold", text: "Desk lamp held on brightness" },
+	],
+});
+</script>
+</body>
+</html>

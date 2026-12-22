@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Status (first run)</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { status } from "./mock.js";
+
+status({
+	dateLabel: "Tue 22 Dec",
+	minute: 600,
+	sun: { sunrise: 372, sunset: 1084 },
+	conn: { ok: true, text: "Live" },
+	switches: { pause: false, sleep: false },
+	rooms: [],
+	emptyRooms: `<section class="card empty"><h2>No lights yet</h2><p>Gnomon is connected but the config has no lights. Add rooms and lights to <code>config.json</code> and restart.</p><pre>"rooms":  { "living": { "profile": "day", "sleepEntity": "sleep_living" } },
+"lights": { "Floor lamp": { "room": "living", "coordinator": "radio", … } }</pre><p style="font-size:14px">The curve on the left is already live, so you can check it first.</p></section>`,
+	events: [],
+});
+</script>
+</body>
+</html>

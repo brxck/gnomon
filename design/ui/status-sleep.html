@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Status (sleep on)</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { defaults as p, status, target } from "./mock.js";
+
+const sun = { sunrise: 372, sunset: 1084 };
+const minute = 1370;
+const t = target(p, minute, sun);
+const s = target(p, minute, sun, true);
+status({
+	dateLabel: "Tue 22 Dec",
+	minute,
+	sun,
+	conn: { ok: true, text: "Live" },
+	switches: { pause: false, sleep: false },
+	banners: [{ kind: "sleep", icon: "sleep", html: "<b>Bedroom is in sleep mode</b> since 22:30. Its lights use the sleep target, 5% · 2,200 K, until sleep is switched off." }],
+	rooms: [
+		{ id: "bedroom", name: "Bedroom", sleep: true, sleepSince: "22:30", lights: [
+			{ name: "Bedside lamp", state: "following", ...s },
+			{ name: "Ceiling", state: "staged", kelvin: s.kelvin },
+		] },
+		{ id: "living", name: "Living room", lights: [
+			{ name: "Floor lamp", state: "following", ...t },
+			{ name: "Ceiling", state: "off" },
+			{ name: "Reading lamp", state: "off" },
+		] },
+		{ id: "kitchen", name: "Kitchen", paused: true, lights: [
+			{ name: "Ceiling", state: "following", brightnessPct: 100, kelvin: 4000 },
+			{ name: "Counter strip", state: "off" },
+		] },
+		{ id: "study", name: "Study", lights: [{ name: "Desk lamp", state: "off" }] },
+	],
+	events: [
+		{ at: "22:31", icon: "command", text: "Bedside lamp dimmed to 5% · 2,200 K", why: "Sleep target" },
+		{ at: "22:30", icon: "sleep", text: "Bedroom remote: sleep on" },
+		{ at: "22:05", icon: "pause", text: "Kitchen paused from the status page", why: "Lights stay as they are; switches still work" },
+		{ at: "21:58", icon: "power", text: "Study switch: turned off Desk lamp" },
+		{ at: "21:58", icon: "release", text: "Desk lamp hold released", why: "Turned off" },
+	],
+});
+</script>
+</body>
+</html>

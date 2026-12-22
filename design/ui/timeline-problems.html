@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Day timeline (problems only)</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { timeline } from "./mock.js";
+import { model, replay } from "./timeline-data.js";
+
+Object.assign(model, replay);
+model.summary = `<div class="banner bad"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="var(--bad)"/><path d="M8 4.5v4.5M8 11v.5" stroke="#fff" stroke-width="1.8"/></svg><div><b>5 problems in 4 lights.</b> 1 divergence, 2 late or missing reports, 1 invariant violation and 1 other replay difference. Lights with nothing to show are folded.</div></div>`;
+timeline(model, "problems");
+</script>
+</body>
+</html>

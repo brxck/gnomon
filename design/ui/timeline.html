@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Day timeline</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { timeline } from "./mock.js";
+import { model } from "./timeline-data.js";
+
+model.summary = `<div class="chips"><span class="tag">7 lights in 4 rooms</span><span class="tag">158 commands</span><span class="tag hold">2 holds</span><span class="tag">14 switch presses</span><span class="tag sleep">Sleep 22:30</span><a class="tag bad" href="timeline-problems.html">5 problems</a></div>`;
+timeline(model, "all");
+</script>
+</body>
+</html>
