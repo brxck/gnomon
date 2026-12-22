@@ -3,12 +3,17 @@ import { axes } from "../core";
 import { capabilities } from "../core/config";
 import { clamp, profile, target, values } from "../curve";
 import type { Controller } from "./controller";
+import type { Decision } from "./session";
 
 export const mode = z.enum(["following", "sleep", "paused"]);
 const n = z.number(),
 	str = z.string(),
 	bool = z.boolean();
-const sun = z.object({ sunrise: n, sunset: n });
+const sun = z.object({
+	sunrise: n,
+	sunset: n,
+	geometry: z.object({ noon: n, base: n, amplitude: n }).optional(),
+});
 const point = values.partial().extend({ on: bool, mode: str.optional() });
 const light = z.object({
 	id: str,
@@ -54,7 +59,9 @@ const house = z.object({
 		str,
 		z.object({
 			point: values,
-			moments: sun.extend({ eveningDim: n, bedtime: n }),
+			moments: z
+				.object({ sunrise: n, sunset: n })
+				.extend({ eveningDim: n, bedtime: n }),
 		}),
 	),
 });
@@ -64,6 +71,16 @@ const log = z.object({
 	event: str,
 	reasons: z.array(str),
 	offsetK: n.optional(),
+	sleep: bool,
+	command: z
+		.object({
+			power: bool.optional(),
+			brightnessPct: n.optional(),
+			kelvin: n.optional(),
+			stage: bool.optional(),
+			user: bool,
+		})
+		.optional(),
 });
 export const statusSchema = z.object({
 	now: n,
@@ -84,6 +101,33 @@ export type Events = {
 	log: Status["log"][number];
 };
 
+// Log entries worth a sentence on the status page: commands, user changes,
+// calibration, availability and sleep, but not routine reports or ticks.
+const notable = new Set(["sent", "remote", "external", "calibrate", "sleep"]);
+export function entry(d: Decision): Events["log"] | undefined {
+	if (
+		!notable.has(d.event) &&
+		d.event !== "availability" &&
+		!(d.event === "report" && d.reasons.some((r) => r.endsWith(" inferred")))
+	)
+		return;
+	const { at, id, event, reasons, offsetK, sleep, command } = d;
+	return {
+		at,
+		id,
+		event,
+		reasons,
+		offsetK,
+		sleep,
+		command: command && {
+			power: command.power,
+			brightnessPct: command.brightnessPct,
+			kelvin: command.kelvin,
+			stage: command.stage,
+			user: command.user,
+		},
+	};
+}
 export function snapshot(
 	c: Controller,
 	broker: Events["broker"],
@@ -190,15 +234,6 @@ export function snapshot(
 		house: { minute, sun: c.sun, curves, mode: current() },
 		rooms,
 		lights,
-		log: c.log
-			.filter((e) => e.event !== "tick")
-			.slice(-50)
-			.map(({ at, id, event, reasons, offsetK }) => ({
-				at,
-				id,
-				event,
-				reasons,
-				offsetK,
-			})),
+		log: c.log.flatMap((d) => entry(d) ?? []).slice(-50),
 	};
 }

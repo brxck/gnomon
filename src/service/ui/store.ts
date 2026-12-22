@@ -1,0 +1,179 @@
+// Client state: one signal per light, room and the house, plus the log.
+// The stream's first event is a snapshot; later events replace one record.
+import { batch, computed, type Signal, signal } from "@preact/signals";
+import type { Events, Status } from "../status";
+import { type Log, offsetMinutes } from "./format";
+
+export type Layout = { id: string; lights: string[] }[];
+export type Link = "connecting" | "live" | "down";
+const LOG = 50;
+
+export function createStore() {
+	const lights = new Map<string, Signal<Events["light"]>>();
+	const rooms = new Map<string, Signal<Events["room"]>>();
+	const layout = signal<Layout>([]);
+	const house = signal<Events["house"] | null>(null);
+	const profiles = signal<Status["profiles"]>({});
+	const broker = signal<Events["broker"]>({ connected: false, ready: false });
+	const log = signal<Log[]>([]);
+	const offset = signal(0);
+	const link = signal<Link>("connecting");
+	// When the stream or the broker went down, in epoch ms.
+	const lost = signal<{ stream?: number; broker?: number }>({});
+	const loaded = signal(false);
+
+	function relayout() {
+		const next: Layout = [...rooms.keys()].map((id) => ({
+			id,
+			lights: [...lights]
+				.filter(([, l]) => l.peek().room === id)
+				.map(([lid]) => lid),
+		}));
+		if (JSON.stringify(next) !== JSON.stringify(layout.peek()))
+			layout.value = next;
+	}
+	function put<T>(map: Map<string, Signal<T>>, id: string, value: T) {
+		const s = map.get(id);
+		if (s) s.value = value;
+		else map.set(id, signal(value));
+		return !s;
+	}
+	function snapshot(s: Status) {
+		batch(() => {
+			for (const id of [...lights.keys()])
+				if (!Object.hasOwn(s.lights, id)) lights.delete(id);
+			for (const id of [...rooms.keys()])
+				if (!Object.hasOwn(s.rooms, id)) rooms.delete(id);
+			for (const r of Object.values(s.rooms)) put(rooms, r.id, r);
+			for (const l of Object.values(s.lights)) put(lights, l.id, l);
+			relayout();
+			house.value = s.house;
+			profiles.value = s.profiles;
+			broker.value = s.broker;
+			log.value = s.log.slice(-LOG);
+			offset.value = offsetMinutes(s.now, s.house.minute);
+			if (s.broker.connected)
+				lost.value = { ...lost.peek(), broker: undefined };
+			loaded.value = true;
+		});
+	}
+	function apply<K extends keyof Events>(
+		name: K,
+		data: Events[K],
+		at = Date.now(),
+	) {
+		switch (name) {
+			case "snapshot":
+				return snapshot(data as Status);
+			case "light": {
+				const l = data as Events["light"];
+				const room = lights.get(l.id)?.peek().room;
+				if (put(lights, l.id, l) || room !== l.room) relayout();
+				return;
+			}
+			case "room": {
+				const r = data as Events["room"];
+				if (put(rooms, r.id, r)) relayout();
+				return;
+			}
+			case "house":
+				house.value = data as Events["house"];
+				return;
+			case "broker": {
+				const b = data as Events["broker"];
+				const was = broker.peek().connected;
+				batch(() => {
+					broker.value = b;
+					if (was && !b.connected) lost.value = { ...lost.peek(), broker: at };
+					if (b.connected) lost.value = { ...lost.peek(), broker: undefined };
+				});
+				return;
+			}
+			case "log":
+				log.value = [...log.peek(), data as Log].slice(-LOG);
+				return;
+		}
+	}
+	function streamState(state: Link, at = Date.now()) {
+		batch(() => {
+			if (state === "down" && link.peek() !== "down")
+				lost.value = { ...lost.peek(), stream: at };
+			if (state === "live") lost.value = { ...lost.peek(), stream: undefined };
+			link.value = state;
+		});
+	}
+	const offline = computed(
+		() => loaded.value && (link.value === "down" || !broker.value.connected),
+	);
+	// Optimistic write: show the value now, restore it if the write fails and
+	// nothing newer has arrived in the meantime.
+	async function optimistic<T extends object>(
+		s: Signal<T>,
+		patch: Partial<T>,
+		write: () => Promise<T | undefined>,
+	) {
+		const before = s.peek();
+		const guess = { ...before, ...patch };
+		s.value = guess;
+		try {
+			const result = await write();
+			if (result && s.peek() === guess) s.value = result;
+		} catch (e) {
+			if (s.peek() === guess) s.value = before;
+			throw e;
+		}
+	}
+	return {
+		lights,
+		rooms,
+		layout,
+		house,
+		profiles,
+		broker,
+		log,
+		offset,
+		link,
+		lost,
+		loaded,
+		offline,
+		apply,
+		snapshot,
+		streamState,
+		optimistic,
+	};
+}
+export type Store = ReturnType<typeof createStore>;
+
+// Connect to the event stream. EventSource retries on its own; every
+// reconnect starts with a fresh snapshot, which replaces the state.
+// If the browser gives up (a non-stream response), open a new one later.
+export function connect(store: Store, url = "/api/events") {
+	const names = [
+		"snapshot",
+		"light",
+		"room",
+		"house",
+		"broker",
+		"log",
+	] as const;
+	let source: EventSource;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	function open() {
+		source = new EventSource(url);
+		for (const name of names)
+			source.addEventListener(name, (e) => {
+				if (name === "snapshot") store.streamState("live");
+				store.apply(name, JSON.parse((e as MessageEvent<string>).data));
+			});
+		source.onerror = () => {
+			store.streamState("down");
+			if (source.readyState === EventSource.CLOSED)
+				timer = setTimeout(open, 5000);
+		};
+	}
+	open();
+	return () => {
+		clearTimeout(timer);
+		source.close();
+	};
+}

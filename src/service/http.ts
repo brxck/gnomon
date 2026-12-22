@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Controller } from "./controller";
 import type { Decision, Input } from "./session";
-import { type Events, mode, snapshot } from "./status";
+import { type Events, entry, mode, snapshot } from "./status";
 import index from "./ui/index.html";
 
 const setMode = z.strictObject({ room: z.string().min(1).optional(), mode });
@@ -189,8 +189,10 @@ export async function serve(
 			if (input.type === "tick") minute = input.minute;
 			if (!clients.size) return;
 			dirty = true;
-			for (const { at, id, event, reasons, offsetK } of decisions)
-				if (event !== "tick") pending.push({ at, id, event, reasons, offsetK });
+			for (const d of decisions) {
+				const item = entry(d);
+				if (item) pending.push(item);
+			}
 		},
 		stop() {
 			clearInterval(timer);

@@ -3,6 +3,9 @@
 		"strict": true,
 		"module": "Preserve",
 		"target": "ESNext",
+		"lib": ["ESNext", "DOM", "DOM.Iterable"],
+		"jsx": "react-jsx",
+		"jsxImportSource": "preact",
 		"skipLibCheck": true,
 		"noUncheckedIndexedAccess": true
 	}
