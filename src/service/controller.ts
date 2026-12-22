@@ -30,6 +30,7 @@ function encode(c: Command) {
 }
 export class Controller {
 	states = new Map<string, State>();
+	offsets = new Map<string, number>();
 	queues = new Map<string, Queue>();
 	switches = new Map<string, boolean>([
 		["pause", false],
@@ -63,6 +64,7 @@ export class Controller {
 					{ ...l.capabilities, execute_if_off: false },
 					minute,
 					sun,
+					l.cctOffsetK,
 				),
 			);
 			if (!this.queues.has(l.coordinator))
@@ -287,6 +289,7 @@ export class Controller {
 							const state = this.states.get(m);
 							return (
 								state &&
+								state.cctOffsetK === this.states.get(id)?.cctOffsetK &&
 								JSON.stringify(state.desired) ===
 									JSON.stringify(this.states.get(id)?.desired) &&
 								!Object.keys(state.overrides).length &&

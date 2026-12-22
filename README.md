@@ -153,3 +153,29 @@ observed off state, new overrides without manual input and coordinator spacing.
 Replay cannot predict physical responses to changed commands. The offline
 UTC charts flag reports rejected as stale or unavailable. Packets lost before
 reaching the service are unobservable.
+
+### Calibrating a light
+
+Set `lights.Lamp.cctOffsetK` to **−150** if Lamp runs cool and needs a
+warmer command. At 2,700 K this asks for 2,550 K. Positive values cool the
+command. The default is zero. The allowed range is −1,700 through +7,300 K
+so the reference command stays within 1,000–10,000 K.
+
+Gnomon adds the same mired difference at every point on the curve,
+including sleep and off-state staging, then limits the target to the bulb's
+range. Different offsets split automatic group sends. Manual colour
+holds remain absolute.
+
+Tune a light on the loopback status server with a JSON request:
+
+```sh
+curl -X PUT http://127.0.0.1:8080/calibration \
+  -H 'Content-Type: application/json' \
+  -d '{"light":"Lamp","cctOffsetK":-150}'
+```
+
+The response contains the updated light state. GET / exposes the same
+`cctOffsetK` and `desired.kelvin` under `lights.Lamp`. Changes queue immediately
+under the usual pause, availability, manual hold, staging and radio limits.
+Runtime values persist in the state file and take precedence over config.
+Send zero to disable correction.

@@ -10,7 +10,17 @@ export type Command = Patch & {
 	stage?: boolean;
 };
 type Report = Patch & { on: boolean };
+export function calibrated(
+	k: number,
+	offsetK: number,
+	[low, high]: Caps["kelvin"],
+) {
+	if (!offsetK) return clamp(k, low, high);
+	const delta = 1e6 / (2700 + offsetK) - 1e6 / 2700;
+	return 1e6 / clamp(1e6 / k + delta, 1e6 / high, 1e6 / low);
+}
 export type Event =
+	| { type: "calibrate"; cctOffsetK: number }
 	| { type: "tick"; minute: number; sun: Sun }
 	| { type: "report"; value: Report; at: number }
 	| { type: "availability"; available: boolean }
@@ -24,6 +34,7 @@ export type Event =
 	  }
 	| { type: "sent"; command: Command };
 export type State = {
+	cctOffsetK: number;
 	caps: Caps;
 	profile: Profile;
 	minute: number;
@@ -47,7 +58,10 @@ export function initial(
 	caps: Caps,
 	minute: number,
 	sun: Sun,
+	cctOffsetK = 0,
 ): State {
+	const desired = target(profile, minute, sun);
+	desired.kelvin = calibrated(desired.kelvin, cctOffsetK, caps.kelvin);
 	return {
 		profile,
 		caps,
@@ -55,7 +69,8 @@ export function initial(
 		sun,
 		sleep: false,
 		available: true,
-		desired: target(profile, minute, sun),
+		desired,
+		cctOffsetK,
 		lastReport: -Infinity,
 		claims: {},
 		overrides: {},
@@ -86,6 +101,9 @@ export function reduce(previous: State, e: Event, now: number) {
 	}
 	let user: Command | undefined;
 	switch (e.type) {
+		case "calibrate":
+			s.cctOffsetK = e.cctOffsetK;
+			break;
 		case "availability":
 			s.available = e.available;
 			break;
@@ -157,7 +175,11 @@ export function reduce(previous: State, e: Event, now: number) {
 		else if (o) manual[a] = o.value;
 	}
 	s.desired = target(s.profile, s.minute, s.sun, s.sleep, manual);
-	s.desired.kelvin = clamp(s.desired.kelvin, ...c.kelvin);
+	s.desired.kelvin = calibrated(
+		s.desired.kelvin,
+		manual.kelvin === undefined ? s.cctOffsetK : 0,
+		c.kelvin,
+	);
 	if (!s.available) return done("unavailable");
 	if (user) return done("remote", user);
 	if (s.retry && now >= (s.busyUntil ?? 0)) {
@@ -184,6 +206,10 @@ export function reduce(previous: State, e: Event, now: number) {
 			continue;
 		}
 		if (a === "kelvin" ? !c.colourModes.includes("ct") : stage) continue;
+		if (e.type === "calibrate" && a === "kelvin") {
+			cmd.kelvin = s.desired.kelvin;
+			continue;
+		}
 		const wanted = s.desired[a],
 			claim = s.claims[a],
 			actual = s.confirmed[a];
@@ -204,7 +230,7 @@ export function reduce(previous: State, e: Event, now: number) {
 	}
 	if (axes.every((a) => cmd[a] === undefined)) return done("hold");
 	const last = s.commanded;
-	if (last && now < last.when + last.asked.transition)
+	if (e.type !== "calibrate" && last && now < last.when + last.asked.transition)
 		return done("transition");
 	return done(stage ? "pre-stage" : "drift", cmd);
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import { existsSync } from "node:fs";
 import { connect } from "mqtt";
-import { config } from "../core/config";
+import { z } from "zod";
+import { config, offsetK } from "../core/config";
 import { offline } from "./offline";
 import {
 	type Header,
@@ -121,13 +122,32 @@ setInterval(() => {
 setInterval(() => {
 	if (ready) dispatch({ type: "tick", minute: minute() });
 }, 10000);
+const calibration = z.strictObject({ light: z.string(), cctOffsetK: offsetK });
 Bun.serve({
 	hostname: "127.0.0.1",
 	port: Number(process.env.PORT ?? 8080),
-	fetch: () =>
-		Response.json({
+	async fetch(req) {
+		const url = new URL(req.url);
+		if (req.method === "PUT" && url.pathname === "/calibration") {
+			if (
+				!["localhost", "127.0.0.1"].includes(url.hostname) ||
+				(req.headers.has("origin") && req.headers.get("origin") !== url.origin)
+			)
+				return new Response(null, { status: 403 });
+			if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+				return new Response(null, { status: 415 });
+			const result = calibration.safeParse(await req.json().catch(() => null));
+			if (!result.success) return new Response(null, { status: 400 });
+			if (!service.states.has(result.data.light))
+				return new Response(null, { status: 404 });
+			dispatch({ type: "calibrate", ...result.data });
+			return Response.json(service.states.get(result.data.light));
+		}
+		if (req.method !== "GET") return new Response(null, { status: 405 });
+		return Response.json({
 			ready,
 			lights: Object.fromEntries(service?.states ?? []),
 			log: service?.log,
-		}),
+		});
+	},
 });
