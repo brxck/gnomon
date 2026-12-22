@@ -50,11 +50,11 @@ function start(h: House, stage = false, offset = 0) {
 	const c = new Controller(
 		cfg,
 		(topic, value, retain) =>
-			h.mqtt.publish(topic, value, { retain, local: true }),
+			h.mqtt.publish(topic, value, { retain: retain ?? false, local: true }),
 		() => h.clock.now,
 		0,
 		{ sunrise: 360, sunset: 1080 },
-		() => {},
+		() => undefined,
 	);
 	const stop = h.mqtt.subscribe("#", (p) => {
 		if (!p.local || !p.topic.endsWith("/set"))

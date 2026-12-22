@@ -38,6 +38,9 @@ groups and remotes. [docs/guide.md](docs/guide.md) covers configuration,
 holds, calibration, recording and replay.
 
 ## Development
+Use Bun 1.4.5. Run `bun run check` for a frozen install, lint, typecheck and tests.
+Run `bun run audit` separately to check the lockfile against registry advisories.
+New packages use exact versions, a seven-day minimum release age and no install scripts.
 
 `bun test` runs the suite against a simulated house with a virtual clock,
 including randomised runs that check that lights never turn on by themselves,

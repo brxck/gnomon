@@ -48,5 +48,6 @@ export class Queue {
 			this.drift.delete(entry[0]);
 			return { id: entry[0], command: entry[1] };
 		}
+		return undefined;
 	}
 }

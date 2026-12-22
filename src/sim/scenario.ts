@@ -28,17 +28,17 @@ export function converge(
 	h: House,
 	ticks: number,
 	period: number,
-	settled: () => boolean,
+	isSettled: () => boolean,
 ) {
 	h.at(h.clock.now + ticks * period, () => {
-		if (!settled()) throw Error("Did not converge");
+		if (!isSettled()) throw Error("Did not converge");
 	});
 }
 export function fuzz(
 	seed: number,
 	count: number,
 	end: number,
-	setup: (h: House) => Array<(h: House) => void>,
+	setup: (h: House) => Array<(house: House) => void>,
 	check: (h: House) => void,
 ) {
 	const h = new House(seed),

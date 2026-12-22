@@ -131,16 +131,16 @@ test("a dimmer press bound directly to the group is not reverted", () => {
 	const c = new Controller(
 		config.parse({
 			...cfg,
-			lights: { lamp: { ...cfg.lights.l1 } },
+			lights: { lamp: { ...cfg.lights["l1"] } },
 			groups: { pair: { topic: "pair", lights: ["lamp"] } },
 			remotes: {},
 		}),
 		(topic, value, retain) =>
-			h.mqtt.publish(topic, value, { retain, local: true }),
+			h.mqtt.publish(topic, value, { retain: retain ?? false, local: true }),
 		() => h.clock.now,
 		720,
 		{ sunrise: 360, sunset: 1080 },
-		() => {},
+		() => undefined,
 	);
 	h.mqtt.subscribe("#", (p) => {
 		if (!p.local || !p.topic.endsWith("/set"))
@@ -238,7 +238,7 @@ test("bridge groups resolve by IEEE address and tolerate mismatches", () => {
 test("mode changes hold colour and configured TTL expires", () => {
 	const { run, c } = session(
 		{ ...header(), config: { ...cfg, holdTtlMs: 100 } },
-		() => {},
+		() => undefined,
 	);
 	for (const [at, color_mode] of [
 		[0, "ct"],

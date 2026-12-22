@@ -23,7 +23,7 @@ test("restart restores holds and switches before retained reconciliation", () =>
 	temporary((path) => {
 		const h = new House();
 		h.light("Lamp");
-		const { c } = session(sample.header, () => {});
+		const { c } = session(sample.header, () => undefined);
 		c.receive("zigbee2mqtt/Lamp/set", { brightness: 127 });
 		c.toggle("sleep_zone", true);
 		c.toggle("pause", true);
@@ -35,7 +35,7 @@ test("restart restores holds and switches before retained reconciliation", () =>
 		);
 		const next = session(
 			{ ...sample.header, saved: loadState(path) },
-			() => {},
+			() => undefined,
 		);
 		h.mqtt.subscribe("#", (p) =>
 			next.run(sample.header.at + h.clock.now, {
@@ -45,7 +45,7 @@ test("restart restores holds and switches before retained reconciliation", () =>
 				retained: p.retain,
 			}),
 		);
-		h.run(10, () => {});
+		h.run(10, () => undefined);
 		const state = next.c.states.get("Lamp");
 		expect(state?.confirmed?.on).toBe(true);
 		expect(state?.overrides.brightnessPct).toEqual({
@@ -103,7 +103,7 @@ test("redaction preserves bindings and cap stops at a complete frame", () =>
 	}));
 test("runtime calibration queues immediately and survives restart", () =>
 	temporary((path) => {
-		const { c, run } = session(sample.header, () => {});
+		const { c, run } = session(sample.header, () => undefined);
 		c.receive("zigbee2mqtt/Lamp", { state: "ON", color_temp: 400 });
 		const frame = run(sample.header.at + 100, {
 			type: "calibrate",
@@ -114,7 +114,7 @@ test("runtime calibration queues immediately and survives restart", () =>
 		saveState(path, serialize(c));
 		const next = session(
 			{ ...sample.header, saved: loadState(path) },
-			() => {},
+			() => undefined,
 		);
 		expect(next.c.states.get("Lamp")?.cctOffsetK).toBe(150);
 		expect(next.c.states.get("Lamp")?.desired).toEqual(
@@ -142,14 +142,14 @@ test("legacy names migrate to IEEE and survive a rename before discovery", () =>
 		);
 		const saved = loadState(path);
 		expect(saved.version).toBe(1);
-		const first = session({ ...sample.header, saved }, () => {}).c;
+		const first = session({ ...sample.header, saved }, () => undefined).c;
 		const devices = "zigbee2mqtt/bridge/devices";
 		first.receive(devices, [{ friendly_name: "Lamp", ieee_address: "addr" }]);
 		const h = structuredClone(sample.header);
 		h.saved = JSON.parse(serialize(first));
 		expect(h.saved.offsets).toEqual({ addr: 100 });
 		h.config.lights = {
-			New: h.config.lights.Lamp as NonNullable<typeof h.config.lights.Lamp>,
+			New: h.config.lights["Lamp"] as NonNullable<typeof h.config.lights.Lamp>,
 		};
 		const sent: unknown[] = [];
 		const next = session(h, (...args) => sent.push(args)).c;

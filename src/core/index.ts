@@ -2,9 +2,9 @@ import { clamp, type Profile, type Sun, target, type Values } from "../curve";
 import type { Caps } from "./config";
 export const axes = ["brightnessPct", "kelvin"] as const;
 type Axis = keyof Values;
-type Patch = Partial<Values>;
+type Patch = { [K in Axis]?: number | undefined };
 export type Command = Patch & {
-	power?: boolean;
+	power?: boolean | undefined;
 	transition: number;
 	user: boolean;
 	stage?: boolean;
@@ -29,7 +29,7 @@ export type Event =
 	| {
 			type: "remote" | "external";
 			set: Patch;
-			power?: boolean;
+			power?: boolean | undefined;
 			ttl?: number;
 			transition?: number;
 			hold?: Axis[];
@@ -156,7 +156,7 @@ export function reduce(previous: State, e: Event, now: number) {
 			s.lastReport = e.at;
 
 			const cycle = s.offlineAt !== undefined && now - s.offlineAt > 60000;
-			s.offlineAt = undefined;
+			delete s.offlineAt;
 			s.confirmed = {
 				...(previous.confirmed?.on && e.value.on && !cycle
 					? previous.confirmed
@@ -164,7 +164,7 @@ export function reduce(previous: State, e: Event, now: number) {
 				...e.value,
 			};
 			if (!e.value.on || cycle) {
-				s.retry = undefined;
+				delete s.retry;
 				s.overrides = {};
 				s.claims = {};
 				s.stopping = false;
@@ -213,33 +213,31 @@ export function reduce(previous: State, e: Event, now: number) {
 		}
 		case "external":
 		case "remote": {
-			s.retry = undefined;
+			delete s.retry;
 			if (e.power !== undefined) {
 				s.stopping = !e.power;
 				s.stopUntil = now + (e.transition ?? 0) + c.reportLatencyMs + graceMs;
 			}
 			if (e.type === "remote")
 				user = { ...e.set, power: e.power, user: true, transition: 0 };
-			if (e.type !== "ha" || e.context) {
-				for (const a of axes) {
-					const value =
-						e.set[a] ??
-						(e.hold?.includes(a)
-							? (s.confirmed?.[a] ?? s.desired[a])
-							: undefined);
-					if (value !== undefined)
-						s.overrides[a] = {
-							value,
-							since: now,
-							source: e.type,
-							until: now + (e.ttl ?? s.holdTtlMs),
-						};
-				}
+			for (const a of axes) {
+				const value =
+					e.set[a] ??
+					(e.hold?.includes(a)
+						? (s.confirmed?.[a] ?? s.desired[a])
+						: undefined);
+				if (value !== undefined)
+					s.overrides[a] = {
+						value,
+						since: now,
+						source: e.type,
+						until: now + (e.ttl ?? s.holdTtlMs),
+					};
 			}
 			break;
 		}
 	}
-	const manual: Patch = {};
+	const manual: Partial<Values> = {};
 	for (const a of axes) {
 		const o = s.overrides[a];
 		if (o && now >= o.until) delete s.overrides[a];
@@ -255,7 +253,7 @@ export function reduce(previous: State, e: Event, now: number) {
 	if (user) return done("remote", user);
 	if (s.retry && now >= (s.busyUntil ?? 0)) {
 		const retry = s.retry;
-		s.retry = undefined;
+		delete s.retry;
 		if (
 			(retry.power !== undefined && retry.power !== s.confirmed?.on) ||
 			axes.some(

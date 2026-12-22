@@ -13,20 +13,21 @@ const calibration = z.strictObject({
 		.transform((k) => Math.max(-1000, Math.min(1000, k))),
 });
 const encode = new TextEncoder();
-function event<K extends keyof Events>(key: K, data: Events[K]) {
+function encodeEvent<K extends keyof Events>(key: K, data: Events[K]) {
 	return encode.encode(`event: ${key}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 export async function serve(
 	c: Controller,
 	dispatch: (input: Input) => void,
-	minute: number,
+	initialMinute: number,
 	options: {
-		hostname?: string;
+		hostname?: string | undefined;
 		port?: number;
-		hosts?: string[];
-		token?: string;
+		hosts?: string[] | undefined;
+		token?: string | undefined;
 	} = {},
 ) {
+	let minute = initialMinute;
 	const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
 	let broker = { connected: false, ready: false };
 	const read = () => snapshot(c, broker, minute);
@@ -47,12 +48,13 @@ export async function serve(
 		const next = read();
 		const changed = (a: unknown, b: unknown) =>
 			JSON.stringify(a) !== JSON.stringify(b);
-		if (changed(previous.house, next.house)) send(event("house", next.house));
+		if (changed(previous.house, next.house))
+			send(encodeEvent("house", next.house));
 		for (const r of Object.values(next.rooms))
-			if (changed(previous.rooms[r.id], r)) send(event("room", r));
+			if (changed(previous.rooms[r.id], r)) send(encodeEvent("room", r));
 		for (const l of Object.values(next.lights))
-			if (changed(previous.lights[l.id], l)) send(event("light", l));
-		for (const item of pending) send(event("log", item));
+			if (changed(previous.lights[l.id], l)) send(encodeEvent("light", l));
+		for (const item of pending) send(encodeEvent("log", item));
 		pending.length = 0;
 		previous = next;
 	}
@@ -72,7 +74,7 @@ export async function serve(
 				start(controller) {
 					client = controller;
 					clients.add(client);
-					client.enqueue(event("snapshot", initial));
+					client.enqueue(encodeEvent("snapshot", initial));
 				},
 				cancel() {
 					clients.delete(client);
@@ -91,7 +93,7 @@ export async function serve(
 	const hosts = options.hosts ?? ["127.0.0.1", "localhost"];
 	const error = (status: number) =>
 		Response.json({ error: status }, { status });
-	async function handle(req: Request, server: Bun.Server<undefined>) {
+	async function handle(req: Request, requestServer: Bun.Server<undefined>) {
 		const host = req.headers.get("host")?.toLowerCase();
 		const origin = req.headers.get("origin");
 		if (
@@ -111,7 +113,7 @@ export async function serve(
 			)
 				return Response.json(read());
 			if (path === "/api/events") {
-				server.timeout(req, 0);
+				requestServer.timeout(req, 0);
 				return stream();
 			}
 			const asset = assets.get(path);
@@ -123,20 +125,20 @@ export async function serve(
 		)
 			return error(401);
 		if (req.method === "DELETE" && path.startsWith("/api/calibration/")) {
-			let light: string;
+			let resetLight: string;
 			try {
-				light = decodeURIComponent(path.slice("/api/calibration/".length));
+				resetLight = decodeURIComponent(path.slice("/api/calibration/".length));
 			} catch {
 				return error(400);
 			}
-			if (!c.states.has(light)) return error(404);
+			if (!c.states.has(resetLight)) return error(404);
 			dispatch({
 				type: "calibrate",
-				light,
-				cctOffsetK: c.config.lights[light]?.cctOffsetK ?? 0,
+				light: resetLight,
+				cctOffsetK: c.config.lights[resetLight]?.cctOffsetK ?? 0,
 				reset: true,
 			});
-			return Response.json(read().lights[light]);
+			return Response.json(read().lights[resetLight]);
 		}
 		if (req.method !== "PUT") return error(405);
 		if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
@@ -183,7 +185,7 @@ export async function serve(
 		server,
 		connection(connected: boolean, ready: boolean) {
 			broker = { connected, ready };
-			send(event("broker", broker));
+			send(encodeEvent("broker", broker));
 		},
 		update(input: Input, decisions: Decision[]) {
 			if (input.type === "tick") minute = input.minute;
