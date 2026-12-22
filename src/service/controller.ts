@@ -29,6 +29,10 @@ function encode(c: Command) {
 	};
 }
 export class Controller {
+	addresses = new Map<string, string>();
+	onAddress?: (id: string, address: string) => void;
+	private live = new Map<string, number>();
+	private verifiedGroups = new Set<string>();
 	private devices?: Map<string, string>;
 	private inventory?: {
 		friendly_name: string;
@@ -39,20 +43,24 @@ export class Controller {
 		const devices = this.devices;
 		if (!devices || !this.inventory) return;
 		this.members.clear();
+		this.verifiedGroups.clear();
 		for (const group of this.inventory) {
 			this.members.set(
 				group.friendly_name,
-				group.members.map((m) => devices.get(m.ieee_address) ?? m.ieee_address),
+				group.members.flatMap((m) => devices.get(m.ieee_address) ?? []),
 			);
 		}
 		for (const g of Object.values(this.config.groups)) {
 			const actual = this.members.get(g.topic);
 			if (
 				!actual ||
+				this.inventory.find((group) => group.friendly_name === g.topic)?.members
+					.length !== actual.length ||
 				actual.length !== g.lights.length ||
 				!g.lights.every((id) => actual.includes(id))
 			)
-				throw Error(`Z2M group mismatch: ${g.topic}`);
+				console.warn(`Z2M group mismatch: ${g.topic}`);
+			else this.verifiedGroups.add(g.topic);
 		}
 	}
 	states = new Map<string, State>();
@@ -72,7 +80,7 @@ export class Controller {
 		readonly publish: Publish,
 		readonly now: () => number,
 		minute: number,
-		readonly sun: Sun,
+		public sun: Sun,
 		readonly output: (entry: unknown) => void = console.log,
 		slot = 100,
 	) {
@@ -158,7 +166,8 @@ export class Controller {
 		if (this.log.length > 512) this.log.shift();
 		this.output(entry);
 	}
-	tick(minute: number) {
+	tick(minute: number, sun = this.sun) {
+		this.sun = sun;
 		for (const id of this.states.keys()) {
 			this.pass(id, { type: "tick", minute, sun: this.sun });
 			this.publish(
@@ -168,10 +177,10 @@ export class Controller {
 			);
 		}
 	}
-	toggle(key: string, on: boolean, restore = false) {
+	toggle(key: string, on: boolean) {
 		if (!this.switches.has(key)) return;
 		this.switches.set(key, on);
-		if (!restore) this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
+		this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
 		for (const [id, l] of Object.entries(this.config.lights))
 			this.pass(id, {
 				type: "sleep",
@@ -221,11 +230,8 @@ export class Controller {
 		const [prefix, id, op, extra] = topic.split("/");
 		if (!id || extra !== undefined) return;
 		if (prefix === "gnomon") {
-			if (
-				((op === "set" && !retained) || (op === "state" && retained)) &&
-				(value === "ON" || value === "OFF")
-			)
-				this.toggle(id, value === "ON", retained);
+			if (op === "set" && !retained && (value === "ON" || value === "OFF"))
+				this.toggle(id, value === "ON");
 			return;
 		}
 		if (prefix !== "zigbee2mqtt") return;
@@ -241,6 +247,12 @@ export class Controller {
 					.map((d) => [d.ieee_address, d.friendly_name]),
 			);
 			this.reconcile();
+			for (const [address, name] of this.devices) {
+				if (this.states.has(name) && this.addresses.get(name) !== address) {
+					this.addresses.set(name, address);
+					this.onAddress?.(name, address);
+				}
+			}
 			const verified = new Set(
 				value
 					.filter((d) => this.config.verifiedModels.includes(d?.model_id))
@@ -299,9 +311,17 @@ export class Controller {
 						: typeof p.last_seen === "string"
 							? Date.parse(p.last_seen)
 							: NaN;
+				const last = this.live.get(id);
+				if (
+					retained &&
+					last !== undefined &&
+					(!Number.isFinite(at) || !Number.isFinite(last) || at <= last)
+				)
+					return;
+				if (!retained && this.states.get(id)?.available) this.live.set(id, at);
 				this.pass(id, {
 					type: "report",
-					at: Number.isFinite(at) ? at : this.now(),
+					at: this.now(),
 					value: {
 						on: p.state === "ON",
 						...(typeof p.color_mode === "string" ? { mode: p.color_mode } : {}),
@@ -330,9 +350,7 @@ export class Controller {
 				const group = Object.values(this.config.groups).find(
 					(g) =>
 						g.lights[0] === id &&
-						g.lights.every(
-							(m) => !Object.keys(this.states.get(m)?.overrides ?? {}).length,
-						) &&
+						(!this.inventory || this.verifiedGroups.has(g.topic)) &&
 						q.takeMatchingUsers(g.lights.slice(1), command),
 				);
 				if (group) {
@@ -342,6 +360,7 @@ export class Controller {
 			} else if (!command.user) {
 				const group = Object.values(this.config.groups).find(
 					(g) =>
+						this.verifiedGroups.has(g.topic) &&
 						g.lights.includes(id) &&
 						g.lights.every((m) => {
 							const state = this.states.get(m);

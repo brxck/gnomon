@@ -16,6 +16,9 @@ const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 export const config = z
 	.strictObject({
 		holdTtlMs: z.number().positive().default(43200000),
+		latitude: z.number().min(-90).max(90).optional(),
+		longitude: z.number().min(-180).max(180).optional(),
+		timezone: id.optional(),
 		stateFile: id.optional(),
 		recording: z
 			.strictObject({

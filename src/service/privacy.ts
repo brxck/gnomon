@@ -20,6 +20,9 @@ export function privacy() {
 				c = h.config;
 			delete c.recording;
 			delete c.stateFile;
+			delete c.latitude;
+			delete c.longitude;
+			delete c.timezone;
 			c.lights = keys(c.lights);
 			c.rooms = keys(c.rooms);
 			c.profiles = keys(c.profiles);

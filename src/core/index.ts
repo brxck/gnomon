@@ -142,7 +142,7 @@ export function reduce(previous: State, e: Event, now: number) {
 			return done("sent");
 		}
 		case "report": {
-			if (e.at < s.lastReport || !s.available)
+			if ((e.at < s.lastReport && s.lastReport - e.at <= 5000) || !s.available)
 				return done("stale or unavailable");
 			s.lastReport = e.at;
 

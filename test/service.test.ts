@@ -175,7 +175,7 @@ test("continuous adaptation, room sleep and pause", () => {
 	h.run(4000);
 	expect(b.value.brightnessPct).toBe(100);
 });
-test("restart from retained state ignores retained presses", () => {
+test("restart ignores retained switch state and presses", () => {
 	const h = new House();
 	h.light("lamp", {}, false);
 	h.group("pair", "lamp");
@@ -188,7 +188,7 @@ test("restart from retained state ignores retained presses", () => {
 	const { c } = start(h);
 	h.run(1500);
 	expect(c.states.get("lamp")).toMatchObject({
-		sleep: true,
+		sleep: false,
 		confirmed: { on: false },
 	});
 	expect(h.attempts).toHaveLength(0);

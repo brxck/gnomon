@@ -119,3 +119,45 @@ test("runtime calibration queues immediately and survives restart", () =>
 			c.states.get("Lamp")?.desired,
 		);
 	}));
+
+test("invalid JSON is quarantined", () =>
+	temporary((path) => {
+		saveState(path, "{");
+		expect(loadState(path)).toEqual({ version: 1, switches: {}, lights: {} });
+		expect(
+			Array.from(new Bun.Glob(`${path}.bad-*`).scanSync({ dot: true })),
+		).toHaveLength(1);
+	}));
+test("legacy names migrate to IEEE and survive a rename before discovery", () =>
+	temporary((path) => {
+		saveState(
+			path,
+			JSON.stringify({
+				switches: { pause: true },
+				lights: { Lamp: { kelvin: { value: 2700, until: null } } },
+				offsets: { Lamp: 100 },
+			}),
+		);
+		const saved = loadState(path);
+		expect(saved.version).toBe(1);
+		const first = session({ ...sample.header, saved }, () => {}).c;
+		const devices = "zigbee2mqtt/bridge/devices";
+		first.receive(devices, [{ friendly_name: "Lamp", ieee_address: "addr" }]);
+		const h = structuredClone(sample.header);
+		h.saved = JSON.parse(serialize(first));
+		expect(h.saved.offsets).toEqual({ addr: 100 });
+		h.config.lights = {
+			New: h.config.lights.Lamp as NonNullable<typeof h.config.lights.Lamp>,
+		};
+		const sent: unknown[] = [];
+		const next = session(h, (...args) => sent.push(args)).c;
+		next.receive("gnomon/pause/state", "OFF", true);
+		next.announce();
+		expect(sent).toContainEqual(["gnomon/pause/state", "ON", true]);
+		expect(JSON.parse(serialize(next)).offsets.addr).toBe(100);
+		next.receive(devices, [{ friendly_name: "New", ieee_address: "addr" }]);
+		expect(next.states.get("New")).toMatchObject({
+			cctOffsetK: 100,
+			overrides: { kelvin: { value: 2700 } },
+		});
+	}));
