@@ -42,10 +42,7 @@ export class SimBulb {
 		readonly clock: Clock,
 		readonly caps: Caps,
 		public value: Values & { on: boolean },
-		readonly report: (
-			event: Extract<Event, { type: "report" }>,
-			context?: string,
-		) => void,
+		readonly report: (event: Extract<Event, { type: "report" }>) => void,
 		public drop = 0,
 		readonly random = Math.random,
 		readonly options: {
@@ -55,17 +52,17 @@ export class SimBulb {
 			fadeOn?: boolean;
 		} = {},
 	) {}
-	publish(context?: string) {
+	publish() {
 		const at = this.clock.now,
 			value = { ...this.value };
 		this.clock.at(
 			at +
 				this.caps.reportLatencyMs +
 				Math.floor(this.random() * (this.options.jitter ?? 0)),
-			() => this.report({ type: "report", at, value }, context),
+			() => this.report({ type: "report", at, value }),
 		);
 	}
-	send(cmd: Command, context?: string) {
+	send(cmd: Command) {
 		if (
 			(this.busy && this.options.ignoreBusy !== false) ||
 			this.random() < this.drop
@@ -77,14 +74,14 @@ export class SimBulb {
 		this.busy = true;
 		const generation = ++this.generation;
 		if (cmd.power === false && cmd.transition && this.options.fadeOn !== false)
-			this.publish(context);
+			this.publish();
 		if (cmd.transition && this.options.midpoint)
 			this.clock.at(this.clock.now + cmd.transition / 2, () => {
 				if (generation !== this.generation) return;
 				for (const axis of axes)
 					this.value[axis] =
 						(this.value[axis] + (cmd[axis] ?? this.value[axis])) / 2;
-				this.publish(context);
+				this.publish();
 			});
 		this.clock.at(this.clock.now + cmd.transition, () => {
 			if (generation !== this.generation) return;
@@ -102,7 +99,7 @@ export class SimBulb {
 					100,
 				);
 			this.busy = false;
-			this.publish(context);
+			this.publish();
 		});
 	}
 }
@@ -138,7 +135,7 @@ export class Scenario {
 				result.state.overrides[a] &&
 				result.state.overrides[a] !== this.state.overrides[a] &&
 				event.type !== "remote" &&
-				!(event.type === "ha" && event.context)
+				event.type !== "external"
 			)
 				throw Error("Unattributed override");
 		this.state = result.state;
@@ -157,7 +154,7 @@ export class Scenario {
 		const { command } = next;
 		if (this.coordinator.send(at) !== "OK") throw Error("BUFFER_FULL");
 		if (!command.user) {
-			if (command.power !== undefined) throw Error("Adaptive power change");
+			if (command.power !== undefined) throw Error("Automatic power change");
 			for (const a of axes)
 				if (command[a] !== undefined && this.state.overrides[a])
 					throw Error("Manual axis touched");

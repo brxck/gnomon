@@ -203,7 +203,7 @@ export class Controller {
 	}
 	action(remote: string, key: string) {
 		const a = this.config.remotes[remote]?.[key];
-		if (!a || "haAction" in a) return;
+		if (!a) return;
 		if ("room" in a)
 			this.toggle(`sleep_${a.room}`, !this.switches.get(`sleep_${a.room}`));
 		else if ("group" in a) {

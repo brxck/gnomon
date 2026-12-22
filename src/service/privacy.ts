@@ -34,7 +34,6 @@ export function privacy() {
 			}
 			for (const r of Object.values(c.rooms)) {
 				r.profile = hash(r.profile);
-				r.sleepEntity = hash(r.sleepEntity);
 			}
 			for (const g of Object.values(c.groups)) {
 				g.topic = hash(g.topic);
@@ -45,10 +44,6 @@ export function privacy() {
 					if ("room" in a) a.room = hash(a.room);
 					if ("light" in a) a.light = hash(a.light);
 					if ("group" in a) a.group = hash(a.group);
-					if ("haAction" in a) {
-						a.haAction = "unused";
-						delete a.data;
-					}
 				}
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
 			h.saved.lights = keys(h.saved.lights);

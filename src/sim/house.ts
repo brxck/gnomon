@@ -13,7 +13,7 @@ type Packet = {
 	payload: unknown;
 	qos: QoS;
 	retain: boolean;
-	context?: string;
+	local?: boolean;
 };
 export class Broker {
 	private retained = new Map<string, Packet>();
@@ -56,10 +56,10 @@ export class Broker {
 		{
 			qos = 0,
 			retain = false,
-			context,
-		}: Partial<Pick<Packet, "qos" | "retain" | "context">> = {},
+			local,
+		}: Partial<Pick<Packet, "qos" | "retain" | "local">> = {},
 	) {
-		const p = { topic, payload, qos, retain, context };
+		const p = { topic, payload, qos, retain, local };
 		if (retain) {
 			if (payload === "" || payload === null) this.retained.delete(topic);
 			else this.retained.set(topic, structuredClone(p));
@@ -119,7 +119,6 @@ export class House {
 		name: string;
 		result: string;
 		set: SetLight;
-		context?: string;
 	}[] = [];
 	constructor(seed = 1, slot = 100) {
 		this.random = seeded(seed);
@@ -127,11 +126,10 @@ export class House {
 		for (const op of ["set", "get"])
 			this.mqtt.subscribe(
 				`${root}+/${op}`,
-				({ topic, payload, context }) => {
+				({ topic, payload }) => {
 					this.dispatch(
 						topic.split("/")[1] ?? "",
 						op === "get" ? undefined : (payload as SetLight),
-						context,
 					);
 				},
 				1,
@@ -167,7 +165,7 @@ export class House {
 			this.clock,
 			m,
 			{ on, brightnessPct: 80, kelvin: 3000 },
-			({ value }, context) => {
+			({ value }) => {
 				const k = value.kelvin ?? 3000;
 				const reading: Reading = {
 					state: value.on ? "ON" : "OFF",
@@ -183,7 +181,7 @@ export class House {
 						m.mode === "xy"
 							? { x: 0.53 - 0.22 * t, y: 0.41 - 0.08 * t }
 							: { hue: 30 + 15 * t, saturation: 75 * (1 - t) };
-				this.mqtt.publish(root + name, reading, { context });
+				this.mqtt.publish(root + name, reading);
 			},
 			m.drop,
 			this.random,
@@ -199,16 +197,11 @@ export class House {
 		this.groups.set(name, members);
 		this.inventory();
 	}
-	private dispatch(
-		name: string,
-		set?: SetLight,
-		context?: string,
-		bound = false,
-	) {
+	private dispatch(name: string, set?: SetLight, bound = false) {
 		const at = this.clock.now;
 		if (!bound) {
 			const result = this.coordinator.send(at);
-			this.attempts.push({ at, name, result, set: set ?? {}, context });
+			this.attempts.push({ at, name, result, set: set ?? {} });
 			if (result === "BUFFER_FULL") {
 				this.mqtt.publish(`${root}bridge/logging`, {
 					level: "error",
@@ -222,32 +215,28 @@ export class House {
 			const bulb = this.bulbs.get(id);
 			if (!bulb) continue;
 			if (!set) {
-				bulb.publish(context);
+				bulb.publish();
 				continue;
 			}
 			if (set.color_options)
 				bulb.caps.execute_if_off = set.color_options.execute_if_off;
-			bulb.send(
-				{
-					user: bound,
-					stage: !set.state,
-					power: set.state ? set.state === "ON" : undefined,
-					brightnessPct: set.brightness ? set.brightness / 2.54 : undefined,
-					kelvin: set.color_temp ? 1e6 / set.color_temp : undefined,
-					transition: 1000 * (set.transition ?? 0),
-				},
-				context,
-			);
+			bulb.send({
+				user: bound,
+				stage: !set.state,
+				power: set.state ? set.state === "ON" : undefined,
+				brightnessPct: set.brightness ? set.brightness / 2.54 : undefined,
+				kelvin: set.color_temp ? 1e6 / set.color_temp : undefined,
+				transition: 1000 * (set.transition ?? 0),
+			});
 		}
-		if (this.groups.has(name) && set)
-			this.mqtt.publish(root + name, set, { context });
+		if (this.groups.has(name) && set) this.mqtt.publish(root + name, set);
 	}
 	remote(name: string, group?: string) {
 		this.devices.push(name);
 		this.inventory();
 		const press = (action: string, set: SetLight) => {
 			this.mqtt.publish(root + name, { action });
-			if (group) this.dispatch(group, set, undefined, true);
+			if (group) this.dispatch(group, set, true);
 		};
 		return {
 			switch: (on: boolean) =>
