@@ -14,6 +14,7 @@ export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 export const config = z
 	.strictObject({
+		verifiedModels: z.array(id).default([]),
 		profiles: map(profile),
 		rooms: map(z.object({ profile: id, sleepEntity: id })),
 		lights: map(z.object({ room: id, coordinator: id, capabilities })),
@@ -21,6 +22,13 @@ export const config = z
 		remotes: map(
 			map(
 				z.union([
+					z.strictObject({ room: id, sleep: z.literal("toggle") }),
+					z.strictObject({
+						light: id,
+						step: z.number().min(-100).max(100),
+						repeatMs: z.number().min(200).optional(),
+					}),
+					z.strictObject({ light: id, stop: z.literal(true) }),
 					z.strictObject({ group: id, power: z.boolean() }),
 					z.strictObject({
 						light: id,
@@ -44,9 +52,11 @@ export const config = z
 				Object.values(buttons).every(
 					(b) =>
 						"haAction" in b ||
-						("group" in b
-							? Object.hasOwn(c.groups, b.group)
-							: Object.hasOwn(c.lights, b.light)),
+						("room" in b
+							? Object.hasOwn(c.rooms, b.room)
+							: "group" in b
+								? Object.hasOwn(c.groups, b.group)
+								: Object.hasOwn(c.lights, b.light)),
 				),
 			),
 		"Unknown binding",

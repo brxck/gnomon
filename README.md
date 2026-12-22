@@ -50,3 +50,64 @@ The fictional tower in test/core.test.ts shows the config and timeline API.
 ## License
 
 MIT. See NOTICE for the Adaptive Lighting curve attribution.
+
+## MQTT controller
+
+Run `MQTT_URL=mqtt://localhost bun src/service/main.ts config.json` with an
+MQTT 5 broker, retained Z2M device states and bridge inventory. Use the
+local time zone and set SUNRISE and SUNSET to local minutes after midnight
+(default 360 and 1080, fixed for the process lifetime). The controller
+ticks every ten seconds and dispatches at most once per 100 ms per radio.
+GET http://127.0.0.1:8080/ (PORT configurable) returns readiness, light
+states and the last 512 decisions. Decisions also go to stdout.
+
+Example config.json using fictional MQTT names (one topic segment each).
+Group lists must match the actual Z2M groups. The service uses MQTT
+discovery instead of calling sleepEntity or legacy haAction mappings.
+
+```json
+{
+  "profiles": {"day": {}},
+  "rooms": {"zone": {"profile": "day", "sleepEntity": "sleep_zone"}},
+  "verifiedModels": [],
+  "lights": {
+    "lamp": {
+      "room": "zone", "coordinator": "radio",
+      "capabilities": {
+        "kelvin": [2200, 6500], "colourModes": ["ct"],
+        "miredStep": 1, "brightnessStep": 1, "reportLatencyMs": 500
+      }
+    }
+  },
+  "groups": {"all": {"topic": "all", "lights": ["lamp"]}},
+  "remotes": {
+    "button": {
+      "on_press": {"group": "all", "power": true},
+      "off_press": {"group": "all", "power": false},
+      "up_press": {"light": "lamp", "step": 10},
+      "down_hold": {"light": "lamp", "step": -5, "repeatMs": 300},
+      "down_hold_release": {"light": "lamp", "stop": true},
+      "scene": {"room": "zone", "sleep": "toggle"}
+    }
+  }
+}
+```
+
+Map the actual JSON action strings for each remote. Holds time out after
+ten seconds. Avoid duplicate direct bindings for mapped actions. External
+JSON /set brightness and color_temp writes count as manual intent. MQTT.js
+uses MQTT 5 No Local to exclude our writes. Reports alone (including
+physical changes without an action or /set) cannot identify intent.
+Enable Z2M last_seen for stale report ordering. Restart restores power,
+readings and retained controls, but loses in-memory manual claims.
+
+Use a converter supporting state=null for brightness without power
+(genLevelCtrl moveToLevel). Only after verifying off-state colour on the
+hardware, add the bridge model_id to verifiedModels and enable
+execute_if_off in the light capabilities. The service writes color_options
+before color_temp for staging.
+
+Discovery publishes switches for pause, sleep, sleep_ZONE and adapt_ZONE.
+Send ON or OFF to gnomon/KEY/set. Global sleep applies in addition to room
+sleep. Pause and disabled adaptation leave explicit remote commands active.
+Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
