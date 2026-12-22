@@ -31,12 +31,20 @@ export const model = {
 				{
 					id: "ceiling",
 					name: "Ceiling",
-					caps: "2,200–6,500 K · pre-stages",
-					commands: 28,
+					caps: "2,200–6,500 K · pre-stages · runs cool, −150 K",
+					commands: 29,
+					cctOffsetK: -150,
+					cctOffsetAt: (t) => (t >= 1085 ? -150 : -100),
 					on: [[1020, 1410]],
 					holds: [{ axis: "brightnessPct", from: 1241, to: 1410, value: 70 }],
 					events: [
 						{ at: 1020, kind: "switch", label: "Living room remote: on" },
+						{
+							at: 1085,
+							sec: ":40",
+							kind: "cal",
+							label: "Calibrated −100 K → −150 K from the status page, re-sent",
+						},
 						{
 							at: 1241,
 							sec: ":12",

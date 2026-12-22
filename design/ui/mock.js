@@ -100,38 +100,81 @@ export const span = (mins) => {
 };
 export const fmtK = (k) =>
 	`${Math.round(k / 10) * 10}`.replace(/\B(?=(\d{3})+$)/, ",");
+// Port of calibrated() from src/core (gnomon#7): cctOffsetK is defined at a
+// 2,700 K reference and applied as the same mired shift along the whole curve,
+// then limited to the bulb's range.
+export const REF_K = 2700;
+export function calibrated(k, offsetK, [low, high] = [2200, 6500]) {
+	if (!offsetK) return clamp(k, low, high);
+	const delta = 1e6 / (REF_K + offsetK) - 1e6 / REF_K;
+	return 1e6 / clamp(1e6 / k + delta, 1e6 / high, 1e6 / low);
+}
+// Unclamped: what the offset would ask for, to tell when the bulb limit bites.
+export const shifted = (k, offsetK) =>
+	1e6 / (1e6 / k + (1e6 / (REF_K + offsetK) - 1e6 / REF_K));
+export const signed = (n, unit = " K") =>
+	n === 0
+		? `0${unit}`
+		: `${n < 0 ? "−" : "+"}${String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/, ",")}${unit}`;
+export const offsetWord = (o) =>
+	o === 0 ? "Not calibrated" : o < 0 ? "Runs cool" : "Runs warm";
 const esc = (s) =>
 	String(s).replace(
 		/[&<>"]/g,
 		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
 	);
 
-// Small icon set; each event kind has a shape as well as a colour.
+// Small icon set. Every glyph draws in currentColor, so the status component
+// (.st) and the event lists set the colour once per kind.
 const icons = {
 	switch:
 		'<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="2"/>',
 	command: '<path d="M8 3v10" stroke="currentColor" stroke-width="2"/>',
-	hold: '<path d="M8 2l6 6-6 6-6-6z" fill="var(--hold)"/>',
+	following:
+		'<path d="M1.5 9.5c1.6-3.2 3-4.5 4.3-4.5 2.6 0 2.4 6.5 5 6.5 1.3 0 2.4-1.3 3.7-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+	hold: '<path d="M8 2l6 6-6 6-6-6z" fill="currentColor"/>',
 	release:
-		'<path d="M8 2l6 6-6 6-6-6z" fill="none" stroke="var(--hold)" stroke-width="1.6"/>',
+		'<path d="M8 2.5l5.5 5.5-5.5 5.5-5.5-5.5z" fill="none" stroke="currentColor" stroke-width="1.6"/>',
 	sleep:
-		'<path d="M11.5 10.8A5.5 5.5 0 0 1 6 2.6a5.5 5.5 0 1 0 7.4 7.4 5.4 5.4 0 0 1-1.9.8z" fill="var(--sleep)"/>',
-	late: '<path d="M8 2l6.5 11.5h-13z" fill="var(--warn)"/><path d="M8 6.5v3.5M8 11.6v.4" stroke="#1c1d1b" stroke-width="1.6"/>',
-	bad: '<circle cx="8" cy="8" r="6.5" fill="var(--bad)"/><path d="M5.5 5.5l5 5m0-5l-5 5" stroke="#fff" stroke-width="1.7"/>',
-	diff: '<rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="var(--bad)" stroke-width="1.6"/><path d="M8 4.5l3.5 7h-7z" fill="none" stroke="var(--bad)" stroke-width="1.4"/>',
+		'<path d="M11.5 10.8A5.5 5.5 0 0 1 6 2.6a5.5 5.5 0 1 0 7.4 7.4 5.4 5.4 0 0 1-1.9.8z" fill="currentColor"/>',
+	late: '<path d="M8 1.8l6.6 11.7H1.4z" fill="currentColor"/><path d="M8 6.2v3.6M8 11.4v.5" stroke="var(--surface)" stroke-width="1.6"/>',
+	bad: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8m0-4.8l-4.8 4.8" stroke="var(--surface)" stroke-width="1.7"/>',
+	diff: '<rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.5l3.5 7h-7z" fill="none" stroke="currentColor" stroke-width="1.4"/>',
 	power:
 		'<path d="M8 2v6M4.6 4.4a5 5 0 1 0 6.8 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-	off: '<circle cx="8" cy="8" r="5" fill="var(--line-strong)"/>',
-	pause: '<path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.4"/>',
+	off: '<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+	paused:
+		'<path d="M5.5 3.5v9M10.5 3.5v9" stroke="currentColor" stroke-width="2.4"/>',
 	stage:
-		'<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 2"/>',
-	unavailable:
-		'<path d="M3 3l10 10M2 6.5a9 9 0 0 1 12 0M4.5 9a5.5 5.5 0 0 1 7 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+		'<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.2 2"/>',
+	offline:
+		'<path d="M3 3l10 10M2 6.5a9 9 0 0 1 12 0M4.5 9a5.5 5.5 0 0 1 7 0M8 12.2v.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+	waiting:
+		'<circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 5v3.2l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+	cal: '<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 3a5 5 0 0 1 0 10z" fill="currentColor"/>',
+	tune: '<path d="M2 5h12M2 11h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="5" r="2" fill="var(--surface)" stroke="currentColor" stroke-width="1.5"/><circle cx="6" cy="11" r="2" fill="var(--surface)" stroke="currentColor" stroke-width="1.5"/>',
+	chev: '<path d="M4.5 6.5L8 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+	check:
+		'<path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+	close:
+		'<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+	minus:
+		'<path d="M3.5 8h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+	plus: '<path d="M3.5 8h9M8 3.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+	ok: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M5 8.2l2 2 4-4.4" fill="none" stroke="var(--surface)" stroke-width="1.7" stroke-linecap="round"/>',
 };
+icons.pause = icons.paused;
+icons.held = icons.hold;
+icons.unavailable = icons.offline;
+icons.staged = icons.stage;
+icons.calib = icons.cal;
 export const icon = (k, label = "") =>
-	`<svg class="ico" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${icons[k] ?? ""}</svg>`;
+	`<svg class="ico" data-k="${k}" viewBox="0 0 16 16" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${icons[k] ?? ""}</svg>`;
+// The one status component: icon + word, same size and position everywhere.
+export const st = (kind, word, more = "") =>
+	`<span class="st" data-s="${kind}">${icon(kind)}<span class="st-w">${esc(word)}</span></span>${more ? `<span class="st-more">${more}</span>` : ""}`;
 
-const NS = "http://www.w3.org/2000/svg";
+const _NS = "http://www.w3.org/2000/svg";
 // Line chart over local minutes. One y-axis per chart, always.
 export function chart(el, o) {
 	const from = o.from ?? 0;
@@ -246,7 +289,7 @@ export function rail(el, markers, o = {}) {
 			if (k.kind === "command")
 				s += `<line x1="${x(k.at)}" x2="${x(k.at)}" y1="6" y2="16" stroke="var(--ink-3)" stroke-width="1"${k.dim ? ' opacity="0.3"' : ""}/>`;
 			else
-				s += `<g transform="translate(${x(k.at) - 6} 5) scale(0.75)"${k.dim ? ' opacity="0.3"' : ""} style="color:var(--ink-2)"><title>${esc(`${hhmm(k.at)} ${k.label ?? ""}`)}</title>${icons[k.kind] ?? ""}</g>`;
+				s += `<g transform="translate(${x(k.at) - 6} 5) scale(0.75)"${k.dim ? ' opacity="0.3"' : ""} class="mk" data-k="${k.kind}"><title>${esc(`${hhmm(k.at)} ${k.label ?? ""}`)}</title>${icons[k.kind] ?? ""}</g>`;
 		}
 		el.innerHTML = `<svg viewBox="0 0 ${W} 22" height="22" aria-hidden="true">${s}</svg>`;
 	};
@@ -273,126 +316,298 @@ export function appbar(current, conn = { ok: true, text: "Live" }) {
 		["timeline", "Timeline", "timeline.html"],
 		["curve", "Curve", "curve.html"],
 	];
-	return `<header class="bar"><a class="brand" href="index.html">${mark}Gnomon</a>${conn ? `<span class="conn"><span class="dot${conn.ok ? "" : " off"}"></span>${esc(conn.text)}</span>` : ""}<nav aria-label="Screens">${nav.map(([k, t, h]) => `<a href="${h}"${k === current ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</nav></header>`;
+	const q = theme ? `?theme=${theme}` : "";
+	return `<header class="bar"><a class="brand" href="index.html${q}">${mark}Gnomon</a>${conn ? `<span class="conn"><span class="dot${conn.ok ? "" : " off"}"></span>${esc(conn.text)}</span>` : ""}<nav aria-label="Screens">${nav.map(([k, t, h]) => `<a href="${h}${q}"${k === current ? ' aria-current="page"' : ""}>${t}</a>`).join("")}</nav></header>`;
 }
-const sw = (label, on, kind = "", key = "") =>
-	`<button class="switch" role="switch" aria-checked="${on}"${kind ? ` data-kind="${kind}"` : ""}${key ? ` data-key="${key}"` : ""}><span class="track"></span>${esc(label)}</button>`;
+const swatch = (k, cls = "") =>
+	k == null
+		? `<span class="swatch none ${cls}"></span>`
+		: `<span class="swatch ${cls}" style="background:${kelvinRGB(k)}"></span>`;
+const pct = (b) => `${Math.round(b)}%`;
+const K = (k) => `${fmtK(k)} K`;
 
+// Mode is one value per room, mapped onto the two MQTT switches:
+// following = adapt on + sleep off, sleep = sleep on, paused = adapt off.
+const MODES = {
+	following: { icon: "following", word: "Following" },
+	sleep: { icon: "sleep", word: "Sleep" },
+	paused: { icon: "paused", word: "Paused" },
+};
+function modeButton(scope, mode, label, open) {
+	const m = MODES[mode];
+	return `<button class="mode" data-s="${mode}" aria-haspopup="menu" aria-expanded="${open}" data-menu="${scope}" aria-label="${esc(label)}: ${m.word}">${icon(m.icon)}<span>${m.word}</span>${icon("chev")}</button>`;
+}
+function modeMenu(scope, mode, items, extra = "", open = false) {
+	return `<div class="menu" role="menu" id="menu-${scope}"${open ? "" : " hidden"}>${items
+		.map(
+			([k, title, desc]) =>
+				`<button role="menuitemradio" aria-checked="${k === mode}" data-s="${k}">${icon(MODES[k].icon)}<span class="mi"><b>${title}</b><span>${desc}</span></span>${k === mode ? icon("check") : ""}</button>`,
+		)
+		.join("")}${extra}</div>`;
+}
+
+// One row per light. Phone: two lines. Desktop: one table line.
+// Columns: swatch | name | status | detail | brightness | colour | calibration.
 function lightRow(l, room, m) {
-	const vals = (b, k) => `${Math.round(b)}% · ${fmtK(k)} K`;
-	let what = "";
-	let tag = "";
-	let colour = l.kelvin;
-	const cls = l.state;
+	const pausedAll = m.switches.pause || room.mode === "paused";
+	const sleeping = m.switches.sleep || room.mode === "sleep";
+	const hb = l.held?.brightness;
+	const hc = l.held?.colour;
+	let s = l.state;
+	let word = "";
+	let more = "";
+	let b = "—";
+	let k = "—";
+	let sw = l.kelvin;
+	let dim = false;
 	switch (l.state) {
 		case "following":
-			what = room.sleep ? "Following sleep light" : "Following the curve";
-			if (room.paused || m.switches.pause) what = "Paused · left as it is";
+			if (pausedAll) {
+				s = "paused";
+				word = "Paused";
+				more = "left as it is";
+			} else if (sleeping) {
+				s = "sleep";
+				word = "Sleep";
+				more = "sleep target";
+			} else {
+				word = "Following";
+				more = l.why ?? "";
+			}
+			b = pct(l.brightnessPct);
+			k = K(l.kelvin);
 			break;
 		case "held": {
-			const axes = l.held.map((h) =>
-				h.axis === "brightness" ? "brightness" : "colour",
-			);
-			tag = `<span class="tag hold">${icon("hold")}Held · ${axes.join(" + ")}</span>`;
-			const free = ["brightness", "colour"].filter((a) => !axes.includes(a));
-			what = `Since ${l.held[0].since} · ${esc(l.held[0].by)}${free.length ? ` · ${free[0]} still follows` : ""}`;
+			word = "Held";
+			const axes = [hb && "brightness", hc && "colour"].filter(Boolean);
+			const h = hb ?? hc;
+			more = `${axes.join(" + ")} · ${h.since} · ${esc(h.by)}`;
+			b = hb ? `<em>${pct(l.brightnessPct)}</em>` : pct(l.brightnessPct);
+			k = hc ? `<em>${K(l.kelvin)}</em>` : K(l.kelvin);
 			break;
 		}
 		case "staged":
-			tag = `<span class="tag">${icon("stage")}Off · pre-staged</span>`;
-			what = `Will turn on at ${fmtK(l.kelvin)} K`;
+			word = "Staged";
+			more = "off · colour set for power-on";
+			b = "Off";
+			k = K(l.kelvin);
+			dim = true;
 			break;
 		case "off":
-			tag = '<span class="tag">Off</span>';
-			what = l.note ?? "Adapts when it turns on";
-			colour = null;
+			word = "Off";
+			more = l.note ?? "adapts when turned on";
+			b = "Off";
+			sw = null;
+			dim = true;
 			break;
-		case "unavailable":
-			tag = `<span class="tag warn">${icon("unavailable")}Unavailable</span>`;
-			what = `Since ${l.since}${l.keeps ? ` · ${l.keeps} hold kept` : ""} · last seen ${vals(l.brightnessPct, l.kelvin)}`;
-			colour = null;
+		case "offline":
+			word = "Offline";
+			more = `since ${l.since}${l.keeps ? ` · ${l.keeps} hold kept` : ""}`;
+			sw = null;
+			dim = true;
 			break;
 		case "waiting":
-			tag = '<span class="tag">Waiting</span>';
-			what = "No report from the light yet";
-			colour = null;
+			word = "Waiting";
+			more = "no report yet";
+			sw = null;
+			dim = true;
 			break;
 	}
-	const right =
-		l.state === "following" || l.state === "held"
-			? `<span class="vals">${vals(l.brightnessPct, l.kelvin)}</span>`
-			: `<span class="vals">${tag}</span>`;
-	const head =
-		l.state === "held"
-			? `<span class="name">${esc(l.name)} ${tag}</span>`
-			: `<span class="name">${esc(l.name)}</span>`;
-	const sw2 = colour
-		? `<span class="swatch" style="background:${kelvinRGB(colour)}" title="${fmtK(colour)} K"></span>`
-		: '<span class="swatch" style="background:transparent;border-style:dashed"></span>';
-	let detail = "";
-	if (l.detail)
-		detail = `<dl class="detail">${l.detail.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${b}</dd>`).join("")}</dl>`;
-	return `<li class="light ${cls}${l.focus ? " focus" : ""}">${sw2}${head}${right}<span class="what">${what}</span>${detail}</li>`;
+	const cal = l.cctOffsetK
+		? `<span class="cal" title="Calibrated ${signed(l.cctOffsetK)}">${icon("cal", `Calibrated ${signed(l.cctOffsetK)}`)}</span>`
+		: '<span class="cal"></span>';
+	return `<li><button class="light${dim ? " dim" : ""}${l.open ? " open" : ""}" data-light="${esc(l.name)}">${swatch(sw)}<span class="name">${esc(l.name)}</span><span class="line2">${st(s, word, more)}</span><span class="v b">${b}</span><span class="v k">${k}</span>${cal}</button></li>`;
 }
 function roomCard(room, m) {
-	const counts = { on: 0, held: 0, issue: 0 };
-	for (const l of room.lights) {
-		if (l.state === "following" || l.state === "held") counts.on++;
-		if (l.state === "held") counts.held++;
-		if (l.state === "unavailable") counts.issue++;
-	}
+	const on = room.lights.filter((l) =>
+		["following", "held"].includes(l.state),
+	).length;
+	const held = room.lights.filter((l) => l.state === "held").length;
+	const out = room.lights.filter((l) => l.state === "offline").length;
+	const mode = room.mode ?? "following";
 	const sub = [
-		`${room.lights.length} light${room.lights.length === 1 ? "" : "s"}, ${counts.on} on`,
-		counts.held ? `${counts.held} held` : "",
-		counts.issue ? `${counts.issue} unavailable` : "",
-		room.sleep ? `sleep since ${room.sleepSince}` : "",
-		room.paused ? "paused" : "",
+		`${room.lights.length} light${room.lights.length === 1 ? "" : "s"}`,
+		`${on} on`,
+		held ? `${held} held` : "",
+		out ? `${out} offline` : "",
+		mode === "sleep" ? `sleep since ${room.since}` : "",
+		mode === "paused" ? `paused since ${room.since}` : "",
 	]
 		.filter(Boolean)
 		.join(" · ");
-	const tag = room.sleep
-		? `<span class="tag sleep">${icon("sleep")}Sleep</span>`
-		: room.paused
-			? `<span class="tag">${icon("pause")}Paused</span>`
-			: "";
-	return `<section class="card room${room.sleep ? " is-sleep" : ""}${room.paused ? " is-paused" : ""}" aria-labelledby="r-${room.id}"><div class="card-head"><h2 id="r-${room.id}">${esc(room.name)}</h2>${tag}<span class="room-sub">${sub}</span></div><div class="room-toggles">${sw("Sleep", room.sleep, "sleep", `sleep_${room.id}`)}${sw("Pause", room.paused, "", `adapt_${room.id}`)}</div><ul class="lights">${room.lights.map((l) => lightRow(l, room, m)).join("")}</ul></section>`;
+	const open = m.menu === room.id;
+	const colourLights = room.lights.some((l) => l.colour !== false);
+	const menu = modeMenu(
+		room.id,
+		mode,
+		[
+			["following", "Following", "Lights follow the curve"],
+			["sleep", "Sleep", "Use the sleep target, 5% · 2,200 K"],
+			["paused", "Paused", "Leave lights as they are"],
+		],
+		colourLights
+			? `<hr><a role="menuitem" href="status-match.html${theme ? `?theme=${theme}` : ""}">${icon("tune")}<span class="mi"><b>Match colours…</b><span>Calibrate these lights side by side</span></span></a>`
+			: "",
+		open,
+	);
+	return `<section class="card room" aria-labelledby="r-${room.id}"><div class="room-head"><div><h2 id="r-${room.id}">${esc(room.name)}</h2><p class="room-sub">${sub}</p></div><div class="menu-wrap">${modeButton(room.id, mode, `${room.name} mode`, open)}${menu}</div></div><ul class="lights">${room.lights.map((l) => lightRow(l, room, m)).join("")}</ul></section>`;
 }
+
+// Light sheet: hold details and colour calibration.
+function lightSheet(l, room, m) {
+	const _p = m.profile ?? defaults;
+	const caps = l.caps ?? [2200, 6500];
+	const curveK = l.curveKelvin ?? l.kelvin;
+	const curveB = l.curveBrightness ?? l.brightnessPct;
+	const hc = l.held?.colour;
+	const hb = l.held?.brightness;
+	const off = l.cctOffsetK ?? 0;
+	const sentK = hc ? l.kelvin : calibrated(curveK, off, caps);
+	const want = shifted(curveK, off);
+	const limited = !hc && Math.abs(want - sentK) > 5;
+	const lightB =
+		l.state === "off" || l.state === "staged" ? "Off" : pct(l.brightnessPct);
+	const rows = [
+		["Brightness", pct(curveB), hb ? `<em>${lightB}</em>` : lightB],
+		[
+			"Colour",
+			K(curveK),
+			hc
+				? `<em>${K(sentK)}</em>`
+				: `${K(sentK)}${off ? ` ${icon("cal", "calibrated")}` : ""}`,
+		],
+	];
+	const vt = `<div class="vt" role="table" aria-label="Curve and light values"><span role="columnheader"></span><span role="columnheader">Curve</span><span role="columnheader">${l.state === "off" || l.state === "staged" ? "Staged" : "Light"}</span>${rows.map((r) => r.map((c, i) => `<span role="cell"${i ? ' class="v"' : ""}>${c}</span>`).join("")).join("")}</div>`;
+	const holds = [hb && ["Brightness", hb], hc && ["Colour", hc]].filter(
+		Boolean,
+	);
+	const holdSec = holds.length
+		? `<section class="sec"><h3>Hold</h3><dl class="kv">${holds.map(([a, h]) => `<dt>${a}</dt><dd>Held at ${a === "Brightness" ? pct(l.brightnessPct) : K(l.kelvin)} <span class="faint">since ${h.since} · ${esc(h.by)}</span></dd>`).join("")}<dt>Releases</dt><dd>When the light is turned off</dd></dl></section>`
+		: "";
+	// Calibration
+	const live = l.live;
+	const liveLine = {
+		sent: `${icon("ok")}<span>Sent · the light now gets ${K(sentK)}</span>`,
+		sending: `<span class="spin" aria-hidden="true"></span><span>Sending ${K(sentK)}…</span>`,
+		off: `${icon("off")}<span>Off · saved, and staged for when it turns on</span>`,
+		held: `${icon("hold")}<span>Colour is held at ${K(l.kelvin)}, so you won’t see a change until the hold ends</span>`,
+	}[hc ? "held" : live];
+	const peers = room.lights.filter((x) => x.colour !== false).length > 1;
+	const limitLine = limited
+		? `<p class="note warn">${icon("late")}<span>At this bulb’s ${want < sentK ? "warmest" : "coolest"}, ${K(sentK)}. The full correction returns once the target is above ${K(1e6 / (1e6 / caps[0] - (1e6 / (REF_K + off) - 1e6 / REF_K)))}.</span></p>`
+		: "";
+	const cfg = l.configOffsetK ?? 0;
+	const pos = ((clamp(off, -500, 500) + 500) / 1000) * 100;
+	const calSec =
+		l.colour === false
+			? `<section class="sec"><h3>Colour calibration</h3><p class="faint">Brightness-only light. Nothing to calibrate.</p></section>`
+			: `<section class="sec cal-sec" id="cal"><div class="sec-head"><h3>Colour calibration</h3><span class="faint">${offsetWord(off)}</span></div>
+<div class="split" role="img" aria-label="Curve ${K(curveK)}, light gets ${K(sentK)}"><span style="background:${kelvinRGB(curveK)}"></span><span style="background:${kelvinRGB(sentK)}"></span></div>
+<div class="split-lbl"><span>Curve <b>${K(curveK)}</b></span><span>Light gets <b>${K(sentK)}</b></span></div>
+<div class="stepper"><button class="btn" aria-label="Warmer by 25 K">${icon("minus")}Warmer</button><output aria-live="polite"><b>${signed(off)}</b><span>at ${K(REF_K)}</span></output><button class="btn" aria-label="Cooler by 25 K">Cooler${icon("plus")}</button></div>
+<input class="cal-range" type="range" min="-500" max="500" step="25" value="${off}" aria-label="Colour offset at ${K(REF_K)}" aria-valuetext="${signed(off)}" style="--pos:${pos}%">
+<div class="range-ends"><span>Warmer</span><span>0</span><span>Cooler</span></div>
+<p class="live" aria-live="polite">${liveLine ?? ""}</p>${limitLine}
+<div class="cfg"><span>Config <code>cctOffsetK</code> <b>${signed(cfg)}</b>${off !== cfg ? " · saved value in use" : ""}</span><button class="btn quiet"${off === cfg ? " disabled" : ""}>Reset to ${signed(cfg)}</button></div>
+${peers ? `<a class="more-link" href="status-match.html${theme ? `?theme=${theme}` : ""}">${icon("tune")}Match with the other ${esc(room.name)} lights</a>` : ""}</section>`;
+	const head = `<div class="sheet-head">${swatch(l.state === "off" ? null : sentK, "lg")}<div><h2 id="sheet-h">${esc(l.name)}</h2><p class="faint">${esc(room.name)} · ${esc(l.model ?? "Colour temperature bulb")} · ${fmtK(caps[0])}–${fmtK(caps[1])} K</p></div><button class="icon-btn" aria-label="Close">${icon("close")}</button></div>`;
+	const stl = `<p class="sheet-st">${l._st}</p>`;
+	return `<div class="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h">${head}${stl}${vt}${holdSec}${calSec}<p class="faint foot">Last report ${l.lastReport ?? "21:14:52"} · <a href="timeline.html${theme ? `?theme=${theme}` : ""}">today’s timeline</a></p></aside>`;
+}
+
+// Room calibration: every colour light in the room side by side.
+function matchSheet(room, _m) {
+	const rows = room.lights
+		.map((l) => {
+			const caps = l.caps ?? [2200, 6500];
+			if (l.colour === false)
+				return `<li class="mrow dim">${swatch(null)}<span class="name">${esc(l.name)}</span><span class="st-more">brightness only</span></li>`;
+			if (l.state === "off" || l.state === "staged")
+				return `<li class="mrow dim">${swatch(null)}<span class="name">${esc(l.name)}<small>Off · turn on to compare</small></span><span class="v">${signed(l.cctOffsetK ?? 0)}</span><span class="mini-step"><button class="btn sq" disabled aria-label="Warmer">${icon("minus")}</button><button class="btn sq" disabled aria-label="Cooler">${icon("plus")}</button></span></li>`;
+			const sent = calibrated(room.matchK, l.cctOffsetK ?? 0, caps);
+			return `<li class="mrow">${swatch(sent, "md")}<span class="name">${esc(l.name)}<small>Gets ${K(sent)}</small></span><span class="v${l.cctOffsetK ? " on" : ""}">${signed(l.cctOffsetK ?? 0)}</span><span class="mini-step"><button class="btn sq" aria-label="${esc(l.name)} warmer">${icon("minus")}</button><button class="btn sq" aria-label="${esc(l.name)} cooler">${icon("plus")}</button></span></li>`;
+		})
+		.join("");
+	return `<div class="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-head"><span class="ico-lg">${icon("tune")}</span><div><h2 id="sheet-h">Match colours</h2><p class="faint">${esc(room.name)} · all lights asked for ${K(room.matchK)}</p></div><button class="icon-btn" aria-label="Close">${icon("close")}</button></div>
+<p class="help">Look at the lights together. Nudge any that look off until they match. Each step is 25 K and is sent straight away.</p>
+<ul class="match">${rows}</ul>
+<p class="live">${icon("ok")}<span>Saved as you go · Floor lamp sent 2 s ago</span></p>
+<p class="faint foot">Offsets are measured at ${K(REF_K)} and shift the whole curve by the same mired step. Colour holds are left alone.</p></aside>`;
+}
+
 export function status(m) {
 	const p = m.profile ?? defaults;
-	const now = target(p, m.minute, m.sun, m.globalSleepShown);
-	const upcoming = moments(p, m.sun).filter((x) => x.at > m.minute);
-	const nextLine = upcoming.length
-		? upcoming
-				.map(
-					(x, i) =>
-						`<li class="${i ? "" : "next"}"><span>${x.label}</span><span class="muted num">in ${span(x.at - m.minute)}</span><time>${hhmm(x.at)}</time></li>`,
-				)
-				.join("")
-		: `<li class="next"><span>Sunrise tomorrow</span><time>${hhmm(moments(p, m.sun)[0].at)}</time></li>`;
+	const now = target(p, m.minute, m.sun, m.switches.sleep);
+	const ms = moments(p, m.sun);
+	const upcoming = ms.filter((x) => x.at > m.minute);
+	const momentRows = (
+		upcoming.length ? upcoming : [{ ...ms[0], label: "Sunrise tomorrow" }]
+	)
+		.map(
+			(x, i) =>
+				`<li${i ? "" : ' class="next"'}><span>${x.label}</span><span class="in">${upcoming.length ? `in ${span(x.at - m.minute)}` : ""}</span><time>${hhmm(x.at)}</time></li>`,
+		)
+		.join("");
 	const banners = (m.banners ?? [])
 		.map(
 			(b) =>
 				`<div class="banner ${b.kind}">${b.icon ? icon(b.icon) : ""}<div>${b.html}</div></div>`,
 		)
 		.join("");
-	const nowCard = `<section class="card" aria-labelledby="now-h"><h2 id="now-h" class="sr">Curve now</h2><div class="now-time">${m.dateLabel} · <time>${hhmm(m.minute)}</time> · ${phase(p, m.sun, m.minute)}</div><div class="now-values"><span class="swatch lg" style="background:${kelvinRGB(now.kelvin)}"></span><span class="big">${Math.round(now.brightnessPct)}<small>%</small></span><span class="big">${fmtK(now.kelvin)}<small>K</small></span></div><div class="phase">Target for rooms on the <b>${esc(m.profileName ?? "day")}</b> profile</div><div class="daystrip"><div class="chart" id="strip"></div><div class="kstrip" id="kstrip"></div></div><ul class="upcoming" aria-label="Coming up">${nextLine}</ul><div class="global">${sw("Pause everything", m.switches.pause, "", "pause")}${sw("Sleep everywhere", m.switches.sleep, "sleep", "sleep")}</div></section>`;
-	const events = `<section class="card" aria-labelledby="ev-h"><div class="card-head"><h2 id="ev-h">Recent</h2><span class="spacer"></span><a href="timeline.html" style="font-size:14px">Today’s timeline</a></div>${m.events.length ? `<ul class="events">${m.events.map((e) => `<li><time>${e.at}</time>${icon(e.icon, e.icon)}<span>${e.text}</span>${e.why ? `<span class="why">${e.why}</span>` : ""}</li>`).join("")}</ul>` : '<p class="muted" style="font-size:14px">Nothing yet.</p>'}</section>`;
+	const gmode = m.switches.pause
+		? "paused"
+		: m.switches.sleep
+			? "sleep"
+			: "following";
+	const gopen = m.menu === "all";
+	const gmenu = modeMenu(
+		"all",
+		gmode,
+		[
+			["following", "Following", "Each room uses its own mode"],
+			["sleep", "Sleep everywhere", "Every room uses the sleep target"],
+			["paused", "Pause everything", "Gnomon sends nothing"],
+		],
+		"",
+		gopen,
+	);
+	const nowCard = `<section class="card now" aria-labelledby="now-h"><h2 id="now-h" class="sr">Curve now</h2><div class="now-time"><span>${m.dateLabel}</span><time>${hhmm(m.minute)}</time><span>${phase(p, m.sun, m.minute)}</span></div><div class="now-values">${swatch(now.kelvin, "lg")}<span class="big">${Math.round(now.brightnessPct)}<small>%</small></span><span class="big">${fmtK(now.kelvin)}<small>K</small></span></div><p class="phase">Curve target for the <b>${esc(m.profileName ?? "day")}</b> profile</p><div class="daystrip"><div class="chart" id="strip"></div><div class="kstrip" id="kstrip"></div></div><ul class="moments" aria-label="Coming up">${momentRows}</ul><div class="global"><span>All rooms</span><div class="menu-wrap">${modeButton("all", gmode, "All rooms", gopen)}${gmenu}</div></div></section>`;
+	const events = `<section class="card" aria-labelledby="ev-h"><div class="card-head"><h2 id="ev-h">Recent</h2><a href="timeline.html${theme ? `?theme=${theme}` : ""}">Today’s timeline</a></div>${m.events.length ? `<ul class="events">${m.events.map((e) => `<li><time>${e.at}</time>${icon(e.icon, e.icon)}<span>${e.text}${e.why ? `<small>${e.why}</small>` : ""}</span></li>`).join("")}</ul>` : '<p class="faint">Nothing yet.</p>'}</section>`;
+	// Pre-compute each light's status line for the sheet.
+	let sheet = "";
+	for (const r of m.rooms)
+		for (const l of r.lights) {
+			if (m.sheet === `${r.id}/${l.name}`) {
+				const tmp = document.createElement("div");
+				tmp.innerHTML = lightRow(l, r, m);
+				l._st = [...tmp.querySelectorAll(".st, .st-more")]
+					.map((e) => e.outerHTML)
+					.join("");
+				sheet = lightSheet(l, r, m);
+			}
+		}
+	if (m.match)
+		sheet = matchSheet(
+			m.rooms.find((r) => r.id === m.match),
+			m,
+		);
 	const rooms = m.rooms.length
 		? m.rooms.map((r) => roomCard(r, m)).join("")
 		: m.emptyRooms;
-	document.body.innerHTML = `${appbar("status", m.conn)}<main class="status"><div class="side-now stack">${banners}${nowCard}</div><div class="rooms stack">${rooms}</div><div class="side-events">${events}</div></main>`;
+	document.body.innerHTML = `${appbar("status", m.conn)}<main class="status"><div class="side-now stack">${banners}${nowCard}</div><div class="rooms stack">${rooms}</div><div class="side-events">${events}</div></main>${sheet}`;
+	if (sheet) document.body.classList.add("has-sheet");
 	const strip = document.getElementById("strip");
 	const pts = [];
 	for (let t = 0; t <= 1440; t += 10)
 		pts.push([t, target(p, t, m.sun).brightnessPct]);
 	chart(strip, {
-		height: 74,
+		height: 64,
 		yMin: 0,
 		yMax: 100,
 		yTicks: [0, 100],
 		fmtY: (v) => `${v}%`,
 		series: [{ cls: "s-curve", pts, area: true }],
-		vlines: moments(p, m.sun).map((x) => ({ at: x.at })),
+		vlines: ms.map((x) => ({ at: x.at })),
 		now: m.minute,
 		label: "Brightness through the day",
 		tip: (t) => {
@@ -401,18 +616,38 @@ export function status(m) {
 		},
 	});
 	kstrip(document.getElementById("kstrip"), (t) => target(p, t, m.sun).kelvin);
-	for (const b of document.querySelectorAll(".switch"))
-		b.addEventListener("click", () => {
-			// Real build: POST /switch/<key> {on}; busy until the retained state echoes.
-			b.setAttribute("aria-busy", "true");
-			setTimeout(() => {
-				b.setAttribute(
-					"aria-checked",
-					String(b.getAttribute("aria-checked") !== "true"),
-				);
-				b.removeAttribute("aria-busy");
-			}, 350);
+	// Mock interactions: open and close menus, pick a mode, step calibration.
+	document.addEventListener("click", (ev) => {
+		// Real build: picking a mode POSTs the switch change; the button shows
+		// busy until the retained state echoes back.
+		const b = ev.target.closest(".mode");
+		if (ev.target.closest(".menu")) return;
+		for (const w of document.querySelectorAll(".menu-wrap")) {
+			const open =
+				b && w === b.parentElement && w.querySelector(".menu").hidden;
+			w.querySelector(".menu").hidden = !open;
+			w.querySelector(".mode").setAttribute(
+				"aria-expanded",
+				String(Boolean(open)),
+			);
+		}
+	});
+	const range = document.querySelector(".cal-range");
+	if (range) {
+		const step = (d) => {
+			range.value = Number(range.value) + d;
+			range.dispatchEvent(new Event("input"));
+		};
+		const [w, c] = document.querySelectorAll(".stepper .btn");
+		w.onclick = () => step(-25);
+		c.onclick = () => step(25);
+		range.addEventListener("input", () => {
+			const v = Number(range.value);
+			range.style.setProperty("--pos", `${((v + 500) / 1000) * 100}%`);
+			range.setAttribute("aria-valuetext", signed(v));
+			document.querySelector(".stepper output b").textContent = signed(v);
 		});
+	}
 }
 
 // ---------- Timeline report ----------
@@ -432,6 +667,10 @@ export function simulate(spec, sun, p = defaults) {
 			if (t >= h.from && t < h.to) ov[h.axis] = h.value;
 		const want = target(p, t, sun, sleep, ov);
 		pts.tb.push([t, want.brightnessPct]);
+		// Calibrated lights are judged against the calibrated target, as the
+		// reducer's desired.kelvin is. Colour holds stay absolute.
+		const off = ov.kelvin == null ? (spec.cctOffsetAt?.(t) ?? 0) : 0;
+		want.kelvin = calibrated(want.kelvin, off, spec.range ?? [2200, 6500]);
 		pts.tk.push([t, want.kelvin]);
 		const on = inAny(spec.on, t);
 		if (!on) {
@@ -472,9 +711,9 @@ export function timeline(model, mode) {
 			n + (l.events ?? []).filter(isProblem).length + (l.diverge?.length ?? 0),
 		0,
 	);
-	const head = `<div class="report-head"><div><div class="meta"><span>Capture <code>${esc(model.file)}</code></span><span>${model.date} · local time</span><span>${model.frames} frames</span>${model.replay ? `<span>Replayed with <code>${esc(model.replay)}</code></span>` : ""}</div><h1 style="margin-top:6px">Day timeline</h1></div>${model.summary}</div>`;
+	const head = `<div class="report-head"><div><div class="meta"><span>Capture <code>${esc(model.file)}</code></span><span>${model.date} · local time</span><span>${model.frames} frames</span>${model.replay ? `<span>Replayed with <code>${esc(model.replay)}</code></span>` : ""}</div><h1>Day timeline</h1></div>${model.summary}</div>`;
 	const tools = `<div class="toolbar"><div class="seg" role="group" aria-label="Show"><a href="timeline.html${theme ? `?theme=${theme}` : ""}" aria-current="${!problemsOnly}">All events</a><a href="timeline-problems.html${theme ? `?theme=${theme}` : ""}" aria-current="${problemsOnly}">Only problems <span class="count">${total}</span></a></div><nav class="jump" aria-label="Rooms">${model.rooms.map((r) => `<a href="#room-${r.id}">${esc(r.name)}</a>`).join("")}${model.diffs ? '<a href="#replay">Replay</a>' : ""}</nav></div>`;
-	const legend = `<div class="legend" style="margin:12px 0 0"><span><i class="target"></i>Target</span><span><i class="reported"></i>Reported</span><span><i class="band hold"></i>Held</span><span><i class="band sleep"></i>Sleep</span>${problemsOnly ? '<span><i class="band bad"></i>Diverged</span>' : ""}<span>${icon("command")}Command</span><span>${icon("switch")}Switch</span><span>${icon("late")}Late report</span><span>${icon("bad")}Violation</span><span>${icon("diff")}Replay diff</span></div>`;
+	const legend = `<div class="legend"><span><i class="target"></i>Target</span><span><i class="reported"></i>Reported</span><span><i class="band hold"></i>Held</span><span><i class="band sleep"></i>Sleep</span>${problemsOnly ? '<span><i class="band bad"></i>Diverged</span>' : ""}<span>${icon("command")}Command</span><span>${icon("switch")}Switch</span><span>${icon("late")}Late report</span><span>${icon("bad")}Violation</span><span>${icon("diff")}Replay diff</span><span>${icon("cal")}Calibration</span></div>`;
 	let body = "";
 	const jobs = [];
 	for (const r of model.rooms) {
@@ -483,19 +722,22 @@ export function timeline(model, mode) {
 			const nProb = probs.length + (l.diverge?.length ?? 0);
 			const id = `${r.id}-${l.id}`;
 			if (problemsOnly && !nProb)
-				return `<div class="card ok-row">${icon("off")}<b>${esc(l.name)}</b><span>No problems · ${l.summary}</span></div>`;
+				return `<div class="card ok-row"><b>${esc(l.name)}</b>${st("ok", "No problems", esc(l.summary))}</div>`;
+			// Same status component as the status page, one per fact.
 			const chips = [
-				`<span class="tag">${l.commands} commands</span>`,
+				st("command", `${l.commands} commands`),
 				l.holds?.length
-					? `<span class="tag hold">${icon("hold")}${l.holds.length} hold${l.holds.length > 1 ? "s" : ""}</span>`
+					? st("hold", `${l.holds.length} hold${l.holds.length > 1 ? "s" : ""}`)
 					: "",
-				l.sleep?.length
-					? `<span class="tag sleep">${icon("sleep")}Sleep</span>`
-					: "",
+				l.sleep?.length ? st("sleep", "Sleep") : "",
+				l.cctOffsetK ? st("cal", `Calibrated ${signed(l.cctOffsetK)}`) : "",
 				nProb
-					? `<span class="tag bad">${nProb} problem${nProb > 1 ? "s" : ""}</span>`
-					: '<span class="tag good">No problems</span>',
-			].join("");
+					? st("bad", `${nProb} problem${nProb > 1 ? "s" : ""}`)
+					: st("ok", "No problems"),
+			]
+				.filter(Boolean)
+				.map((c) => `<li>${c}</li>`)
+				.join("");
 			const evs = (
 				problemsOnly ? (l.events ?? []).filter(isProblem) : (l.events ?? [])
 			).concat(
@@ -511,12 +753,12 @@ export function timeline(model, mode) {
 			evs.sort((a, b) => a.at - b.at);
 			const logHtml = `<ul class="elog">${evs.map((e) => `<li class="${isProblem(e) ? "problem" : ""}"><time>${hhmm(e.at)}${e.sec ?? ""}</time>${icon(e.kind, e.kind)}<span>${e.label}</span></li>`).join("")}</ul>`;
 			jobs.push({ id, l });
-			return `<article class="card lightcard" id="l-${id}"><div class="card-head"><h2>${esc(l.name)}</h2><span class="faint" style="font-size:13px">${esc(l.caps)}</span><span class="spacer"></span><div class="chips">${chips}</div></div><div class="lc-charts"><h3>Brightness <span>%</span></h3><div class="chart" id="b-${id}"></div><h3>Colour temperature <span>K</span></h3><div class="chart" id="k-${id}"></div><div class="kstrip" id="s-${id}"></div><div id="r-${id}" style="margin-top:6px"></div></div><div class="lc-log">${problemsOnly ? logHtml : `<details open><summary>Events · ${evs.length}</summary>${logHtml}</details>`}</div></article>`;
+			return `<article class="card lightcard" id="l-${id}"><div class="lc-head"><div><h2>${esc(l.name)}</h2><p class="faint">${esc(l.caps)}</p></div><ul class="facts">${chips}</ul></div><div class="lc-charts"><h3>Brightness <span>%</span></h3><div class="chart" id="b-${id}"></div><h3>Colour temperature <span>K</span></h3><div class="chart" id="k-${id}"></div><div class="kstrip" id="s-${id}"></div><div id="r-${id}" style="margin-top:6px"></div></div><div class="lc-log">${problemsOnly ? logHtml : `<details open><summary>Events · ${evs.length}</summary>${logHtml}</details>`}</div></article>`;
 		});
-		body += `<section id="room-${r.id}"><div class="room-title"><h2>${esc(r.name)}</h2><span class="faint" style="font-size:13px">${r.lights.length} lights</span></div>${cards.join("")}</section>`;
+		body += `<section id="room-${r.id}"><div class="room-title"><h2>${esc(r.name)}</h2><span class="faint">${r.lights.length} lights</span></div>${cards.join("")}</section>`;
 	}
 	if (model.diffs)
-		body += `<section id="replay"><div class="room-title"><h2>Replay differences</h2><span class="faint" style="font-size:13px">${model.diffs.length} of ${model.frames} frames · ${model.violations} invariant violation</span></div><div class="diffs">${model.diffs.map((d) => `<article class="card${d.violation ? " violation" : ""}"><div class="card-head">${icon(d.violation ? "bad" : "diff")}<b>${hhmm(d.at)}${d.sec}</b><span>${esc(d.light)}</span><span class="spacer"></span><code class="faint">line ${d.line}</code></div><p style="margin:8px 0 0;font-size:14px">${d.summary}</p><div class="diff-grid"><div class="was"><span class="lbl">Recorded</span>${d.was}</div><div class="now"><span class="lbl">Replay</span>${d.now}</div></div></article>`).join("")}</div></section>`;
+		body += `<section id="replay"><div class="room-title"><h2>Replay differences</h2><span class="faint">${model.diffs.length} of ${model.frames} frames · ${model.violations} invariant violation</span></div><div class="diffs">${model.diffs.map((d) => `<article class="card${d.violation ? " violation" : ""}"><div class="card-head">${icon(d.violation ? "bad" : "diff")}<b>${hhmm(d.at)}${d.sec}</b><span>${esc(d.light)}</span><span class="spacer"></span><code class="faint">line ${d.line}</code></div><p class="diff-sum">${d.summary}</p><div class="diff-grid"><div class="was"><span class="lbl">Recorded</span>${d.was}</div><div class="now"><span class="lbl">Replay</span>${d.now}</div></div></article>`).join("")}</div></section>`;
 	document.body.innerHTML = `${appbar("timeline", null)}${head}${tools}${legend}<main>${body}</main>`;
 	for (const { id, l } of jobs) {
 		const sim = simulate(l, model.sun);

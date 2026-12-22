@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Gnomon · Status (unavailable)</title>
+<title>Gnomon · Status (offline)</title>
 <link rel="stylesheet" href="gnomon.css">
 <body>
 <script type="module">
@@ -14,24 +14,22 @@ const minute = 1095;
 const t = target(p, minute, sun);
 document.documentElement.classList.add("offline");
 status({
-	dateLabel: "Tue 22 Dec",
-	minute,
-	sun,
+	dateLabel: "Tue 22 Dec", minute, sun,
 	conn: { ok: false, text: "Reconnecting…" },
 	switches: { pause: false, sleep: false },
 	banners: [
-		{ kind: "warn", icon: "late", html: "<b>Lost the MQTT broker at 18:09.</b> Showing the last state Gnomon saw. Toggles come back when it reconnects; holds are kept." },
+		{ kind: "warn", icon: "late", html: "<b>Lost the MQTT broker at 18:09.</b> Showing the last state Gnomon saw. Modes and calibration come back when it reconnects; holds are kept." },
 	],
 	rooms: [
 		{ id: "kitchen", name: "Kitchen", lights: [
-			{ name: "Ceiling", state: "unavailable", since: "17:52", keeps: "brightness", brightnessPct: 80, kelvin: 4100 },
-			{ name: "Counter strip", state: "unavailable", since: "17:52", brightnessPct: 74, kelvin: 4100 },
+			{ name: "Ceiling", state: "offline", since: "17:52", keeps: "brightness", caps: [2700, 6500] },
+			{ name: "Counter strip", state: "offline", since: "17:52", colour: false },
 		] },
 		{ id: "study", name: "Study", lights: [{ name: "Desk lamp", state: "waiting" }] },
 		{ id: "living", name: "Living room", lights: [
 			{ name: "Floor lamp", state: "following", ...t },
-			{ name: "Ceiling", state: "following", ...t },
-			{ name: "Reading lamp", state: "off" },
+			{ name: "Ceiling", state: "following", ...t, cctOffsetK: -150, caps: [2000, 6500] },
+			{ name: "Reading lamp", state: "off", cctOffsetK: 100 },
 		] },
 	],
 	events: [

@@ -7,10 +7,10 @@
 <link rel="stylesheet" href="gnomon.css">
 <body>
 <script type="module">
-import { timeline } from "./mock.js";
+import { st, timeline } from "./mock.js";
 import { model } from "./timeline-data.js";
 
-model.summary = `<div class="chips"><span class="tag">7 lights in 4 rooms</span><span class="tag">158 commands</span><span class="tag hold">2 holds</span><span class="tag">14 switch presses</span><span class="tag sleep">Sleep 22:30</span><a class="tag bad" href="timeline-problems.html">5 problems</a></div>`;
+model.summary = `<ul class="facts"><li>${st("command", "158 commands")}</li><li>${st("switch", "14 switch presses")}</li><li>${st("hold", "2 holds")}</li><li>${st("sleep", "Sleep 22:30")}</li><li>${st("cal", "1 calibration")}</li><li><a href="timeline-problems.html">${st("bad", "5 problems")}</a></li></ul>`;
 timeline(model, "all");
 </script>
 </body>
