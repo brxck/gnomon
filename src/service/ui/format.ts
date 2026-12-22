@@ -140,6 +140,8 @@ export function row(l: Light, offset: number): Row {
 	};
 	const gone = { b: "—", k: "—", swatch: null, dim: true, heldB: false };
 	switch (l.status) {
+		case "following":
+			break;
 		case "sleep":
 			out.more = "sleep target";
 			break;
@@ -232,11 +234,35 @@ export function recent(
 	limit = 8,
 ): Item[] {
 	const last = new Map<string, { b?: number; k?: number }>();
+	const sleeping = new Map<string, boolean>();
 	const items: (Item & { group?: string; ids?: string[] })[] = [];
+	// Same change in the same room and minute: one line naming the room.
+	function grouped(e: Log, icon: string, verb: string, why?: string) {
+		const room = roomOf(e.id);
+		const group = `${Math.floor(e.at / 60000)}|${room}|${icon}|${verb}`;
+		const top = items.at(-1);
+		if (room && top?.group === group && top.ids) {
+			top.ids.push(e.id);
+			top.at = e.at;
+			top.text = `${roomName(room)}: ${names(top.ids)} ${verb}`;
+			return;
+		}
+		items.push({
+			key: `${e.at}-${e.id}-${e.event}`,
+			at: e.at,
+			icon,
+			text: `${e.id} ${verb}`,
+			why,
+			group,
+			ids: [e.id],
+		});
+	}
 	for (const e of log) {
 		const at = e.at;
 		const key = `${e.at}-${e.id}-${e.event}`;
 		const c = e.command;
+		const wasAsleep = sleeping.get(e.id);
+		sleeping.set(e.id, e.sleep);
 		if (e.event === "sent" && c) {
 			const prev = last.get(e.id) ?? {};
 			last.set(e.id, {
@@ -278,24 +304,9 @@ export function recent(
 										? `cooled to ${K(c.kelvin ?? 0)}`
 										: `set to ${value}`;
 			}
-			const room = roomOf(e.id);
-			const group = `${Math.floor(at / 60000)}|${room}|${icon}|${verb}`;
-			const top = items.at(-1);
-			if (room && top?.group === group && top.ids) {
-				top.ids.push(e.id);
-				top.at = at;
-				top.text = `${roomName(room)}: ${names(top.ids)} ${verb}`;
-				continue;
-			}
-			items.push({
-				key,
-				at,
-				icon,
-				text: `${c.user ? "Remote: " : ""}${e.id} ${verb}`,
-				why: c.user ? undefined : e.sleep ? "Sleep target" : undefined,
-				group,
-				ids: [e.id],
-			});
+			if (c.user)
+				items.push({ key, at, icon, text: `Remote: ${e.id} ${verb}` });
+			else grouped(e, icon, verb, e.sleep ? "Sleep target" : undefined);
 			continue;
 		}
 		const held = e.reasons
@@ -315,20 +326,15 @@ export function recent(
 				text: `${e.id} calibrated to ${signed(e.offsetK ?? 0)}`,
 				why: "Re-sent with the new offset",
 			});
-		else if (e.event === "availability")
-			items.push(
-				e.reasons.includes("unavailable")
-					? { key, at, icon: "unavailable", text: `${e.id} went offline` }
-					: { key, at, icon: "ok", text: `${e.id} is back online` },
-			);
-		else if (e.event === "sleep")
-			items.push({
-				key,
-				at,
-				icon: "sleep",
-				text: e.sleep ? `${e.id} switched to sleep` : `${e.id} left sleep`,
-			});
-		else if (held.length && (e.event !== "report" || e.reasons.length))
+		else if (e.event === "availability") {
+			if (e.reasons.includes("unavailable"))
+				grouped(e, "unavailable", "went offline");
+			else grouped(e, "ok", "came back online");
+		} else if (e.event === "sleep") {
+			// Only actual changes; leaving sleep needs a known earlier sleep.
+			if (e.sleep ? wasAsleep !== true : wasAsleep === true)
+				grouped(e, "sleep", e.sleep ? "switched to sleep" : "left sleep");
+		} else if (held.length)
 			items.push({
 				key,
 				at,

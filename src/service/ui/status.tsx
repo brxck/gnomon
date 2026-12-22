@@ -258,7 +258,7 @@ function NowCard({ store }: { store: Store }) {
 						["sleep", "Sleep everywhere", "Every room uses the sleep target"],
 						["paused", "Pause everything", "Gnomon sends nothing"],
 					]}
-					onPick={(m) => pick(store, m)}
+					onPick={(m) => void pick(store, m)}
 				/>
 			</div>
 		</section>
@@ -344,7 +344,7 @@ function RoomCard({
 						["sleep", "Sleep", `Use the sleep target, ${sleepTarget(p)}`],
 						["paused", "Paused", "Leave lights as they are"],
 					]}
-					onPick={(m) => pick(store, m, id)}
+					onPick={(m) => void pick(store, m, id)}
 					extra={
 						colour >= 2 ? (
 							<>

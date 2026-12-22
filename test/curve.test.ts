@@ -79,3 +79,12 @@ test("offsets are applied before window limits", () => {
 		target(p, summer.sunset, summer).kelvin,
 	);
 });
+
+test("sleep ignores undefined overrides", () => {
+	const p = profile.parse({});
+	expect(
+		target(p, 600, { sunrise: 360, sunset: 1080 }, true, {
+			brightnessPct: undefined,
+		}),
+	).toEqual(p.sleep);
+});

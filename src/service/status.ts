@@ -184,9 +184,14 @@ export function snapshot(
 						]
 					: [];
 			});
-			const raw = target(s.profile, s.minute, s.sun, s.sleep, {
-				brightnessPct: s.overrides.brightnessPct?.value,
-			});
+			const held = s.overrides.brightnessPct;
+			const raw = target(
+				s.profile,
+				s.minute,
+				s.sun,
+				s.sleep,
+				held ? { brightnessPct: held.value } : {},
+			);
 			const [low, high] = s.caps.kelvin;
 			const reciprocal =
 				1 / raw.kelvin + (1 / (2700 + s.cctOffsetK) - 1 / 2700);

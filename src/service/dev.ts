@@ -131,7 +131,9 @@ setTimeout(() => set("Ceiling light", { brightness: 178 }), 4000);
 process.on("SIGUSR1", () => {
 	connected = !connected;
 	api.connection(connected, connected);
-	console.log(connected ? "broker connected" : "broker disconnected");
+	process.stdout.write(
+		`${connected ? "broker connected" : "broker disconnected"}\n`,
+	);
 });
 let kitchen = true;
 process.on("SIGUSR2", () => {
@@ -144,6 +146,8 @@ process.on("SIGUSR2", () => {
 				{ retain: true },
 			),
 		);
-	console.log(kitchen ? "kitchen online" : "kitchen offline");
+	process.stdout.write(`${kitchen ? "kitchen online" : "kitchen offline"}\n`);
 });
-console.log(`Gnomon dev server on ${api.server.url} (pid ${process.pid})`);
+process.stdout.write(
+	`Gnomon dev server on ${api.server.url} (pid ${process.pid})\n`,
+);
