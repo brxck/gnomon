@@ -1,0 +1,176 @@
+# Gnomon guide
+
+Gnomon runs on Bun and controls Zigbee2MQTT lights over MQTT. It adjusts
+colour temperature with the height of the sun and brightness with the
+room’s schedule. A manual change holds just that setting, so changing
+brightness can leave colour on the curve. Automatic updates omit power.
+
+## Room profiles
+
+Choose a named profile for each room. An empty profile uses these defaults.
+
+- Colour moves smoothly from 2200 K at −6° elevation to 5500 K at 45°.
+  Set `kelvin` to a pair of limits and `fullDayElevation` to a positive
+  angle up to 90°. Low winter sun can keep a room warmer all day.
+- Brightness rises from `eveningPct` (20%) to full over 90 minutes after
+  sunrise. It eases back down over `dimMinutes` (180) ending at `bedtime`
+  (1380 local minutes, or 23:00). Enable `warmOnDim` to warm the colour
+  as brightness falls.
+- For `sunrise` and `sunset`, Gnomon adds `offset` in minutes before
+  applying `earliest` and `latest` in local minutes. Moving a crossing
+  stretches the solar schedule on either side while keeping noon fixed.
+  During polar day or night colour follows elevation directly.
+  Fixed schedules use a sine arc peaking at 45° halfway between events.
+- Sleep selects `sleep` (2200 K and 5%). Manual holds still take priority.
+  Rooms only need a profile. Remove obsolete sleep entity IDs and map
+  remote actions to lights, groups or room sleep controls.
+
+## Running the service
+
+Install dependencies with `bun install --frozen-lockfile`.
+
+Run `MQTT_URL=mqtt://localhost bun src/service/main.ts config.json` with an
+MQTT 5 broker, retained Z2M device states and bridge inventory. Set an explicit IANA
+`timezone` in config or use TZ. Config takes precedence. Provide
+`latitude` and `longitude` in decimal degrees (north and east positive).
+The first tick after local midnight recalculates NOAA sunrise and sunset.
+Startup and offset changes log the UTC offset in minutes. For fixed times,
+set both SUNRISE and SUNSET to local minutes after midnight (for example
+360 and 1080). Coordinates are optional in fixed mode. The controller
+ticks every ten seconds and dispatches at most once per 100 ms per radio.
+GET http://127.0.0.1:8080/ (PORT configurable) returns readiness, light
+states and the last 512 decisions. Decisions also go to stdout.
+
+Example config.json using fictional MQTT names (one topic segment each).
+Group lists must match the actual Z2M groups.
+
+```json
+{
+  "latitude": 40, "longitude": -75, "timezone": "America/New_York",
+  "profiles": {"day": {}},
+  "rooms": {"zone": {"profile": "day"}},
+  "verifiedModels": [],
+  "lights": {
+    "lamp": {
+      "room": "zone", "coordinator": "radio",
+      "capabilities": {
+        "kelvin": [2200, 6500], "colourModes": ["ct"],
+        "miredStep": 1, "brightnessStep": 1, "reportLatencyMs": 500
+      }
+    }
+  },
+  "groups": {"all": {"topic": "all", "lights": ["lamp"]}},
+  "remotes": {
+    "button": {
+      "on_press": {"group": "all", "power": true},
+      "off_press": {"group": "all", "power": false},
+      "up_press": {"light": "lamp", "step": 10},
+      "down_hold": {"light": "lamp", "step": -5, "repeatMs": 300},
+      "down_hold_release": {"light": "lamp", "stop": true},
+      "scene": {"room": "zone", "sleep": "toggle"}
+    }
+  }
+}
+```
+
+Map the actual JSON action strings for each remote. Holds time out after
+ten seconds. Avoid duplicate direct bindings for mapped actions. External
+JSON /set brightness and color_temp writes count as manual intent. MQTT.js
+uses MQTT 5 No Local to exclude our writes. Reports alone (including
+physical changes without an action or /set) cannot identify intent.
+Enable Z2M last_seen for stale report ordering. Restart reads power,
+readings and retained controls from MQTT.
+
+Use a converter supporting state=null for brightness without power
+(genLevelCtrl moveToLevel). Only after verifying off-state colour on the
+hardware, add the bridge model_id to verifiedModels and enable
+execute_if_off in the light capabilities. The service writes color_options
+before color_temp for staging.
+
+Discovery publishes switches for pause, sleep, sleep_ZONE and adapt_ZONE.
+Send ON or OFF to gnomon/KEY/set. Global sleep applies in addition to room
+sleep. Pause and disabled adaptation leave explicit remote commands active.
+Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
+
+## Restarts and captures
+
+The service writes changed holds and switches to `gnomon-state.json` in the
+working directory. Set `stateFile` to use a durable writable volume. Each
+version 1 snapshot is synced before atomic rename. Invalid snapshots move
+to `.bad-<timestamp>` and startup continues empty. The file supplies switch
+state on reconnect and the service republishes retained switch topics.
+Legacy name keys migrate to IEEE addresses when bridge devices arrive.
+Update config names after a Z2M rename. Holds expire
+after 12 hours by default (top-level `holdTtlMs` in milliseconds). Legacy null
+expiries get this limit on restore. OFF clears holds even on first observation,
+as does ON after more than 60 seconds offline. An unexplained change over two
+steps while on can hold an axis after its transition, report latency and 30 s
+grace. Directly bound changes during that interval can be indistinguishable
+from echoes. Explicit external sets take effect even during grace.
+
+The service resolves group members from Z2M bridge devices and groups. Drift uses
+individual lights until both inventories confirm exact membership. A missing
+or mismatched group logs a warning. Colour holds allow group power presses.
+
+To enable recording, add this property to the config object.
+
+```json
+"recording": {"path":"capture.jsonl","maxBytes":10485760,"redact":true}
+```
+
+Each run starts a new file (timestamp suffix if the path exists). The cap is
+per file and stops recording before the next whole line would exceed it.
+Plan disk space for timer frames too, including 40 queue polls per second.
+The first line contains config, initial switches and holds, time and sun.
+Each subsequent line pairs an MQTT input, tick or flush with its decisions.
+
+Raw recordings include MQTT payloads and config. Redaction uses a fresh
+in-memory HMAC key per capture for friendly names and binding IDs
+and limits MQTT payload fields. Inspect before sharing.
+Times, behavior, model IDs and button actions remain visible.
+
+```sh
+bun run gnomon replay examples/day.jsonl -o replay.jsonl
+bun run gnomon replay examples/day.jsonl --config alternative.json
+bun run gnomon report replay.jsonl -o out.html
+bun run gnomon report examples/day.jsonl -o day.html
+```
+
+Replay uses recorded observations and virtual time without connecting to MQTT.
+Keep IDs aligned with the header when changing profiles. Differences include
+line numbers and both decision lists. A difference or invariant violation
+returns exit status 1. The simulation checks cover automatic power-on against
+observed off state, holds inferred during send grace and coordinator spacing.
+Replay cannot predict physical responses to changed commands. The offline
+UTC charts flag reports rejected as stale or unavailable. Packets lost before
+reaching the service are unobservable.
+
+### Calibrating a light
+
+Set `lights.Lamp.cctOffsetK` to **−150** if Lamp runs cool and needs a
+warmer command. At 2,700 K this asks for 2,550 K. Positive values cool the
+command. The default is zero. The allowed range is −1,700 through +7,300 K
+so the reference command stays within 1,000–10,000 K.
+
+Gnomon adds the same mired difference at every point on the curve,
+including sleep and off-state staging, then limits the target to the bulb's
+range. Different offsets split automatic group sends. Manual colour
+holds remain absolute.
+
+Tune a light on the loopback status server with a JSON request:
+
+```sh
+curl -X PUT http://127.0.0.1:8080/calibration \
+  -H 'Content-Type: application/json' \
+  -d '{"light":"Lamp","cctOffsetK":-150}'
+```
+
+The response contains the updated light state. GET / exposes the same
+`cctOffsetK` and `desired.kelvin` under `lights.Lamp`. Changes queue immediately
+under the usual pause, availability, manual hold, staging and radio limits.
+Runtime values persist in the state file and take precedence over config.
+Send zero to disable correction.
+
+## License
+
+MIT. See [LICENSE](../LICENSE).
