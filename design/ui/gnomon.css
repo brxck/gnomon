@@ -501,6 +501,13 @@ time {
 .menu > :is(button, a) > .ico[data-k="check"] {
 	color: var(--accent);
 }
+.menu > :is(button, a):is(:disabled, [aria-disabled="true"]) {
+	cursor: default;
+	color: var(--ink-3);
+}
+.menu > :is(:disabled, [aria-disabled="true"]) :is(.ico, .mi span) {
+	color: var(--ink-3);
+}
 .menu [aria-checked="true"] {
 	background: var(--surface-2);
 }
@@ -916,12 +923,20 @@ time {
 	grid-template-columns: 1fr 11ch 11ch;
 	margin-top: 14px;
 }
-.vt > * {
+/* The built page uses a real table; its row groups join the grid. */
+.vt :is(thead, tbody, tr) {
+	display: contents;
+}
+.vt > *,
+.vt :is(th, td) {
+	font: inherit;
+	text-align: left;
 	padding: 7px 0;
 	border-top: 1px solid var(--line);
 	white-space: nowrap;
 }
-.vt > [role="columnheader"] {
+.vt > [role="columnheader"],
+.vt thead :is(th, td) {
 	font-size: 12px;
 	line-height: 16px;
 	color: var(--ink-3);
@@ -1062,6 +1077,12 @@ time {
 	width: 14px;
 	height: 14px;
 	margin-top: 2px;
+}
+.live .btn.quiet {
+	min-height: 0;
+	padding: 0;
+	font-size: inherit;
+	vertical-align: baseline;
 }
 .live .ico[data-k="ok"] {
 	color: var(--good-ink);
