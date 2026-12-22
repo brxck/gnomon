@@ -29,6 +29,7 @@ function encode(c: Command) {
 		transition: c.transition / 1000,
 	};
 }
+export type Mode = "following" | "paused" | "sleep";
 export class Controller {
 	addresses = new Map<string, string>();
 	onAddress?: (id: string, address: string) => void;
@@ -74,8 +75,12 @@ export class Controller {
 	log: import("./session").Decision[] = [];
 	holds = new Map<
 		string,
-		{ step: number; next: number; period: number; end: number }
+		{ by: string; step: number; next: number; period: number; end: number }
 	>();
+	// Bridge model per light, for the status page.
+	models = new Map<string, string>();
+	// Each room's mode and the house's (key ""), with when it last changed.
+	modes = new Map<string, { mode: Mode; since: number | null }>();
 	constructor(
 		readonly config: Config,
 		readonly publish: Publish,
@@ -89,6 +94,7 @@ export class Controller {
 			this.switches.set(`sleep_${room}`, false);
 			this.switches.set(`adapt_${room}`, true);
 		}
+		this.syncModes();
 		for (const [id, l] of Object.entries(config.lights)) {
 			const profile = config.profiles[config.rooms[l.room]?.profile ?? ""];
 			if (!profile) throw Error("Unknown profile");
@@ -179,7 +185,27 @@ export class Controller {
 			);
 		}
 	}
-	mode(mode: "following" | "paused" | "sleep", room?: string) {
+	// A room's mode over its switches, or the house's without a room.
+	modeOf(room?: string): Mode {
+		const on = (key: string) => !!this.switches.get(key);
+		if (on("pause") || (room !== undefined && !on(`adapt_${room}`)))
+			return "paused";
+		return on("sleep") || (room !== undefined && on(`sleep_${room}`))
+			? "sleep"
+			: "following";
+	}
+	// Note when each mode changed. Unchanged modes keep their time.
+	syncModes(at = this.now()) {
+		for (const key of ["", ...Object.keys(this.config.rooms)]) {
+			const mode = this.modeOf(key || undefined);
+			if (this.modes.get(key)?.mode !== mode)
+				this.modes.set(key, {
+					mode,
+					since: this.modes.has(key) ? at : null,
+				});
+		}
+	}
+	mode(mode: Mode, room?: string) {
 		// Split a global override into room switches before changing one room.
 		const updates = new Map<string, boolean>();
 		for (const id of Object.keys(this.config.rooms)) {
@@ -218,6 +244,7 @@ export class Controller {
 		this.applyModes();
 	}
 	private applyModes() {
+		this.syncModes();
 		for (const [id, l] of Object.entries(this.config.lights))
 			this.pass(id, {
 				type: "sleep",
@@ -226,7 +253,7 @@ export class Controller {
 				),
 			});
 	}
-	step(id: string, delta: number) {
+	step(id: string, delta: number, by?: string) {
 		const s = this.states.get(id);
 		if (!s?.confirmed?.on) return;
 		const base =
@@ -236,6 +263,7 @@ export class Controller {
 		this.pass(id, {
 			type: "remote",
 			set: { brightnessPct: clamp(base + delta, 1, 100) },
+			by,
 		});
 	}
 	action(remote: string, key: string) {
@@ -246,15 +274,17 @@ export class Controller {
 		else if ("group" in a) {
 			for (const id of this.config.groups[a.group]?.lights ?? []) {
 				this.holds.delete(id);
-				this.pass(id, { type: "remote", power: a.power, set: {} });
+				this.pass(id, { type: "remote", power: a.power, set: {}, by: remote });
 			}
 		} else {
 			this.holds.delete(a.light);
-			if ("set" in a) this.pass(a.light, { type: "remote", set: a.set });
+			if ("set" in a)
+				this.pass(a.light, { type: "remote", set: a.set, by: remote });
 			if ("step" in a) {
-				this.step(a.light, a.step);
+				this.step(a.light, a.step, remote);
 				if (a.repeatMs)
 					this.holds.set(a.light, {
+						by: remote,
 						step: a.step,
 						next: this.now() + a.repeatMs,
 						period: a.repeatMs,
@@ -262,6 +292,18 @@ export class Controller {
 					});
 			}
 		}
+	}
+	private learnModels(devices: unknown[]) {
+		for (const d of devices)
+			if (
+				d &&
+				typeof d === "object" &&
+				"friendly_name" in d &&
+				"model_id" in d &&
+				typeof d.friendly_name === "string" &&
+				typeof d.model_id === "string"
+			)
+				this.models.set(d.friendly_name, d.model_id);
 	}
 	receive(topic: string, value: unknown, retained = false) {
 		const [prefix, id, op, extra] = topic.split("/");
@@ -283,6 +325,7 @@ export class Controller {
 					.filter((d) => d?.ieee_address)
 					.map((d) => [d.ieee_address, d.friendly_name]),
 			);
+			this.learnModels(value);
 			this.reconcile();
 			for (const [address, name] of this.devices) {
 				if (this.states.has(name) && this.addresses.get(name) !== address) {
@@ -380,7 +423,7 @@ export class Controller {
 		for (const [id, h] of this.holds) {
 			if (now >= h.end) this.holds.delete(id);
 			else if (now >= h.next) {
-				this.step(id, h.step);
+				this.step(id, h.step, h.by);
 				h.next = now + h.period;
 			}
 		}

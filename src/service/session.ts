@@ -20,12 +20,23 @@ const hold = z.object({
 	value: z.number(),
 	since: z.number().optional(),
 	source: z.enum(["remote", "external", "ha", "report", "restored"]).optional(),
+	by: z.string().optional(),
 	until: z.number().nullable(),
 });
 const snapshot = z.object({
 	version: z.literal(1).optional(),
 	offsets: z.record(z.string(), offsetK).optional(),
 	switches: z.record(z.string(), z.boolean()),
+	// Room modes (house under "") and when each started.
+	modes: z
+		.record(
+			z.string(),
+			z.object({
+				mode: z.enum(["following", "paused", "sleep"]),
+				since: z.number().nullable(),
+			}),
+		)
+		.optional(),
 	lights: z.record(
 		z.string(),
 		z.object({ brightnessPct: hold.optional(), kelvin: hold.optional() }),
@@ -64,9 +75,12 @@ const pending = new WeakMap<Controller, Snapshot>();
 export function restore(c: Controller, saved: Snapshot) {
 	for (const [key, on] of Object.entries(saved.switches))
 		if (c.switches.has(key)) c.switches.set(key, on);
+	const started = c.now();
+	c.syncModes(started);
+	for (const [key, m] of Object.entries(saved.modes ?? {}))
+		if (c.modes.get(key)?.mode === m.mode) c.modes.set(key, m);
 	const remaining = structuredClone(saved);
 	pending.set(c, remaining);
-	const started = c.now();
 	function apply(id: string, key: string) {
 		const s = c.states.get(id);
 		if (!s) return;
@@ -82,6 +96,7 @@ export function restore(c: Controller, saved: Snapshot) {
 					value: h.value,
 					since: h.since ?? started,
 					source: h.source ?? "restored",
+					...(h.by ? { by: h.by } : {}),
 					until: Math.min(h.until ?? Infinity, started + s.holdTtlMs),
 				};
 		}
@@ -114,6 +129,7 @@ export function serialize(c: Controller) {
 		version: 1,
 		offsets: offsets.size ? Object.fromEntries(offsets) : undefined,
 		switches: Object.fromEntries(c.switches),
+		modes: Object.fromEntries(c.modes),
 		lights: Object.fromEntries(lights),
 	});
 }

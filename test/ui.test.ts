@@ -128,6 +128,7 @@ test("rows and recent events read as the design describes", () => {
 					value: 40,
 					since: 0,
 					source: "remote",
+					by: null,
 					until: null,
 					release: "",
 				},
