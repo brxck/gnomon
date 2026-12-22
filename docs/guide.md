@@ -38,8 +38,6 @@ Startup and offset changes log the UTC offset in minutes. For fixed times,
 set both SUNRISE and SUNSET to local minutes after midnight (for example
 360 and 1080). Coordinates are optional in fixed mode. The controller
 ticks every ten seconds and dispatches at most once per 100 ms per radio.
-The status page and API listen on `127.0.0.1:8080`; see
-[Status page and API](#status-page-and-api). Decisions also go to stdout.
 
 Example config.json using fictional MQTT names (one topic segment each).
 Group lists must match the actual Z2M groups.
@@ -92,46 +90,61 @@ Send ON or OFF to gnomon/KEY/set. Global sleep applies in addition to room
 sleep. Pause and disabled adaptation leave explicit remote commands active.
 Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
 
-## Status page and API
+## Status server and API
 
 Open `http://127.0.0.1:8080/` for the live status page: the curve now and
 what's coming up, a card per room with its mode and lights, and recent
 events. It updates over the event stream below, and a banner shows when
 the stream or the MQTT broker is down. Changing a mode needs the token if
-one is set; the page asks for it once and keeps it in the browser.
+one is set; the page asks for it after the first refused write and keeps it
+in the browser.
 
-Set `GNOMON_HOST` and `PORT` to change the bind address. For Docker use
-`0.0.0.0` and restrict network access. `GNOMON_ALLOWED_HOSTS` replaces the
-comma-separated hostname list `localhost,127.0.0.1`. Preserve Host through
-a reverse proxy, and disable its buffering for the event stream. HTTP and
+The status server listens on `127.0.0.1:8080` by default. Set `GNOMON_HOST`
+and `PORT` to change the bind address. For Docker use `0.0.0.0` and restrict
+network access. `GNOMON_ALLOWED_HOSTS` replaces the comma-separated hostname
+list `localhost,127.0.0.1`. Preserve Host through a reverse proxy. HTTP and
 HTTPS origins must match Host including port. Reads expose household state.
 Set `GNOMON_TOKEN` or `GNOMON_TOKEN_FILE` to require an Authorization header
 with `Bearer <token>` on writes. Use TLS at the proxy.
 
-- `GET /api/status` returns the snapshot (also `/` with
-  `Accept: application/json`). See `Status` and `Events` in
-  `src/service/status.ts`. Times are epoch ms; curve times are local minutes
-  from midnight.
-- `GET /api/events` streams a snapshot followed by replacement light and
-  room records keyed by id, house and broker updates, and individual log
-  entries. Reconnecting gets a fresh snapshot.
-- `PUT /api/mode` takes JSON like `{"room":"zone","mode":"sleep"}`. Omit
-  room to set every room. Modes are `following`, `sleep` and `paused`.
+- `GET /api/status` returns the snapshot (also `/` with `Accept: application/json`).
+  See `Status` and `Events` in `src/service/status.ts`. Times are epoch ms,
+  curve times are local minutes from midnight. Decisions also go to stdout.
+- `GET /api/events` streams a snapshot followed by replacement light and room
+  records keyed by id, house and broker updates, and individual log entries.
+  Disable proxy buffering. Reconnecting gets a fresh snapshot.
+- `PUT /api/mode` takes JSON like `{"room":"zone","mode":"sleep"}`. Omit room
+  to set every room. Modes are `following`, `sleep` and `paused`.
 - `PUT /api/calibration` and the legacy `/calibration` accept 25 K steps,
-  capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config
-  value.
+  capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config value.
 
 ### Working on the page
 
-`bun run dev` runs the real controller and status page against the
-simulated house in real time, with no broker. `PORT` sets the port and
-`DEV_TIME=21:15` shifts the clock to that local time. Send the process
-`SIGUSR1` to drop or restore the broker connection and `SIGUSR2` to take
-the kitchen lights offline or back.
+`bun run dev` runs the real controller and the status page against the
+simulated house in real time, with no broker. The page hot-reloads as you
+edit `src/service/ui/`. `PORT` sets the port (8080) and `DEV_TIME=21:15`
+shifts the clock to that local time. Send the process `SIGUSR1` to drop or
+restore the broker connection and `SIGUSR2` to take the kitchen lights
+offline or back.
 
-The page is Preact with `@preact/signals` in `src/service/ui/`, bundled
-by Bun's HTML import and styled by `design/ui/gnomon.css`. Each light row
-subscribes only to its own light's signal.
+The page is Preact with `@preact/signals`, bundled by Bun's HTML import and
+styled by `design/ui/gnomon.css`. Each light row subscribes only to its own
+light's signal.
+
+## Docker
+
+The image runs as the unprivileged `bun` user, reads `/config/config.json`
+and keeps its state file in the `/data` volume. It listens on `0.0.0.0:8080`
+inside the container; publish the port on loopback or behind a proxy, and set
+`GNOMON_ALLOWED_HOSTS` to the proxy's hostname. See `compose.example.yaml`.
+
+```sh
+docker build -t gnomon .
+docker run -d --name gnomon \
+  -e MQTT_URL=mqtt://broker:1883 -e TZ=America/New_York \
+  -v "$PWD/config.json:/config/config.json:ro" -v gnomon-data:/data \
+  -p 127.0.0.1:8080:8080 gnomon
+```
 
 ## Restarts and captures
 
@@ -206,7 +219,7 @@ curl -X PUT http://127.0.0.1:8080/calibration \
   -d '{"light":"Lamp","cctOffsetK":-150}'
 ```
 
-The response contains the updated light state. GET / exposes the same
+The response contains the updated light state. GET /api/status exposes the same
 `cctOffsetK` and `desired.kelvin` under `lights.Lamp`. Changes queue immediately
 under the usual pause, availability, manual hold, staging and radio limits.
 Runtime values persist in the state file and take precedence over config.
