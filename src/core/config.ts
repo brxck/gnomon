@@ -14,6 +14,14 @@ export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 export const config = z
 	.strictObject({
+		stateFile: id.optional(),
+		recording: z
+			.strictObject({
+				path: id,
+				maxBytes: z.number().int().positive().default(10485760),
+				redact: z.boolean().default(false),
+			})
+			.optional(),
 		verifiedModels: z.array(id).default([]),
 		profiles: map(profile),
 		rooms: map(z.object({ profile: id, sleepEntity: id })),

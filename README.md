@@ -111,3 +111,45 @@ Discovery publishes switches for pause, sleep, sleep_ZONE and adapt_ZONE.
 Send ON or OFF to gnomon/KEY/set. Global sleep applies in addition to room
 sleep. Pause and disabled adaptation leave explicit remote commands active.
 Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
+
+## Restarts and captures
+
+The service writes changed holds and switches to `gnomon-state.json` in the
+working directory. Set `stateFile` to use a durable writable volume. Each
+snapshot replaces the last by rename. Invalid snapshots stop startup. A null
+expiry means an indefinite hold. Retained switches reconcile after restore.
+An initial retained light reading preserves the hold until an observed on-to-off
+transition or expiry.
+
+To enable recording, add this property to the config object.
+
+```json
+"recording": {"path":"capture.jsonl","maxBytes":10485760,"redact":true}
+```
+
+Each run starts a new file (timestamp suffix if the path exists). The cap is
+per file and stops recording before the next whole line would exceed it.
+Plan disk space for timer frames too, including 40 queue polls per second.
+The first line contains config, initial switches and holds, time and sun.
+Each subsequent line pairs an MQTT input, tick or flush with its decisions.
+
+Raw recordings include MQTT payloads and config. Redaction uses a fresh
+in-memory HMAC key per capture for friendly names and binding IDs, removes
+HA action data and limits MQTT payload fields. Inspect before sharing.
+Times, behavior, model IDs and button actions remain visible.
+
+```sh
+bun run gnomon replay examples/day.jsonl -o replay.jsonl
+bun run gnomon replay examples/day.jsonl --config alternative.json
+bun run gnomon report replay.jsonl -o out.html
+bun run gnomon report examples/day.jsonl -o day.html
+```
+
+Replay uses recorded observations and virtual time without connecting to MQTT.
+Keep IDs aligned with the header when changing profiles. Differences include
+line numbers and both decision lists. A difference or invariant violation
+returns exit status 1. The simulation checks cover automatic power-on against
+observed off state, new overrides without manual input and coordinator spacing.
+Replay cannot predict physical responses to changed commands. The offline
+UTC charts flag reports rejected as stale or unavailable. Packets lost before
+reaching the service are unobservable.

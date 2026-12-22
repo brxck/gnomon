@@ -7,12 +7,21 @@ export function invariants(
 	name: string,
 	expected: { off: boolean; override: boolean; userAction: boolean },
 ) {
-	if (expected.off && h.bulbs.get(name)?.value.on)
-		throw Error("Unexpected turn-on");
+	checkInvariants(
+		expected,
+		Boolean(h.bulbs.get(name)?.value.on),
+		h.attempts.at(-1)?.result === "BUFFER_FULL",
+	);
+}
+export function checkInvariants(
+	expected: { off: boolean; override: boolean; userAction: boolean },
+	on: boolean,
+	full: boolean,
+) {
+	if (expected.off && on) throw Error("Unexpected turn-on");
 	if (expected.override && !expected.userAction)
 		throw Error("Unattributed override");
-	if (h.attempts.at(-1)?.result === "BUFFER_FULL")
-		throw Error("Rate budget exceeded");
+	if (full) throw Error("Rate budget exceeded");
 }
 export function converge(
 	h: House,

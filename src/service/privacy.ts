@@ -1,0 +1,85 @@
+import { createHmac, randomBytes } from "node:crypto";
+import type { Frame, Header } from "./session";
+export function privacy() {
+	const salt = randomBytes(32);
+	const hash = (id: string) =>
+		`d-${createHmac("sha256", salt).update(id).digest("hex").slice(0, 16)}`;
+	const keys = <T>(map: Record<string, T>, rename = hash) =>
+		Object.fromEntries(Object.entries(map).map(([k, v]) => [rename(k), v]));
+	function toggle(k: string) {
+		if (k === "sleep" || k === "pause") return k;
+		if (!/^(sleep_|adapt_|target_).+/.test(k)) return hash(k);
+		return k.replace(
+			/^(sleep_|adapt_|target_)(.+)$/,
+			(_, prefix, id) => prefix + hash(id),
+		);
+	}
+	return {
+		header(source: Header) {
+			const h = structuredClone(source),
+				c = h.config;
+			delete c.recording;
+			delete c.stateFile;
+			c.lights = keys(c.lights);
+			c.rooms = keys(c.rooms);
+			c.profiles = keys(c.profiles);
+			c.groups = keys(c.groups);
+			c.remotes = keys(c.remotes);
+			for (const l of Object.values(c.lights)) {
+				l.room = hash(l.room);
+				l.coordinator = hash(l.coordinator);
+			}
+			for (const r of Object.values(c.rooms)) {
+				r.profile = hash(r.profile);
+				r.sleepEntity = hash(r.sleepEntity);
+			}
+			for (const g of Object.values(c.groups)) {
+				g.topic = hash(g.topic);
+				g.lights = g.lights.map(hash);
+			}
+			for (const actions of Object.values(c.remotes))
+				for (const a of Object.values(actions)) {
+					if ("room" in a) a.room = hash(a.room);
+					if ("light" in a) a.light = hash(a.light);
+					if ("group" in a) a.group = hash(a.group);
+					if ("haAction" in a) {
+						a.haAction = "unused";
+						delete a.data;
+					}
+				}
+			h.saved.lights = keys(h.saved.lights);
+			h.saved.switches = keys(h.saved.switches, toggle);
+			return h;
+		},
+		frame(source: Frame) {
+			const f = structuredClone(source),
+				i = f.input;
+			for (const d of f.decisions) d.id = hash(d.id);
+			if (i.type === "mqtt") {
+				const [prefix, id = "", op] = i.topic.split("/");
+				if (
+					i.topic === "zigbee2mqtt/bridge/devices" &&
+					Array.isArray(i.value)
+				) {
+					i.value = i.value.map((d) => ({
+						friendly_name: hash(String(d?.friendly_name)),
+						model_id: d?.model_id,
+					}));
+				} else {
+					i.topic = [prefix, prefix === "gnomon" ? toggle(id) : hash(id), op]
+						.filter((x) => x !== undefined)
+						.join("/");
+					if (i.value && typeof i.value === "object") {
+						const { state, brightness, color_temp, last_seen, action } =
+							i.value as Record<string, unknown>;
+						i.value = { state, brightness, color_temp, last_seen, action };
+					} else if (
+						!["ON", "OFF", "online", "offline"].includes(String(i.value))
+					)
+						i.value = null;
+				}
+			}
+			return f;
+		},
+	};
+}
