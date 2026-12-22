@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { profile, range, values } from "../curve";
+
+const id = z.string().min(1);
+export const capabilities = z.strictObject({
+	kelvin: range,
+	colourModes: z.array(z.enum(["ct", "xy", "hs", "brightness"])).nonempty(),
+	miredStep: z.number().positive(),
+	brightnessStep: z.number().positive(),
+	execute_if_off: z.boolean().default(false),
+	reportLatencyMs: z.number().nonnegative(),
+});
+export type Caps = z.infer<typeof capabilities>;
+const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
+export const config = z
+	.strictObject({
+		profiles: map(profile),
+		rooms: map(z.object({ profile: id, sleepEntity: id })),
+		lights: map(z.object({ room: id, coordinator: id, capabilities })),
+		groups: map(z.object({ topic: id, lights: z.array(id).nonempty() })),
+		remotes: map(
+			map(
+				z.union([
+					z.strictObject({ group: id, power: z.boolean() }),
+					z.strictObject({
+						light: id,
+						set: values.partial().refine((v) => Object.keys(v).length > 0),
+					}),
+					z.strictObject({ haAction: id, data: map(z.unknown()).optional() }),
+				]),
+			),
+		),
+	})
+	.refine(
+		(c) =>
+			Object.values(c.rooms).every((r) =>
+				Object.hasOwn(c.profiles, r.profile),
+			) &&
+			Object.values(c.lights).every((l) => Object.hasOwn(c.rooms, l.room)) &&
+			Object.values(c.groups).every((g) =>
+				g.lights.every((l) => Object.hasOwn(c.lights, l)),
+			) &&
+			Object.values(c.remotes).every((buttons) =>
+				Object.values(buttons).every(
+					(b) =>
+						"haAction" in b ||
+						("group" in b
+							? Object.hasOwn(c.groups, b.group)
+							: Object.hasOwn(c.lights, b.light)),
+				),
+			),
+		"Unknown binding",
+	);
+export type Config = z.infer<typeof config>;
+export function bind(c: Config, remote: string, button: string) {
+	const action = c.remotes[remote]?.[button];
+	if (action && "group" in action)
+		return { ...c.groups[action.group], power: action.power };
+	return action;
+}
