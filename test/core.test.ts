@@ -168,3 +168,15 @@ test("manual action gets the next slot and retries after a busy fade", () => {
 	expect(s.sent[1]?.at).toBe(300);
 	expect(s.bulb.value.brightnessPct).toBe(30);
 });
+
+import { calibrated } from "../src/core";
+
+test("kelvin correction at 2700 is constant in mireds and limited by bulb", () => {
+	const range: [number, number] = [2000, 6500];
+	expect(calibrated(2700, -150, range)).toBeCloseTo(2550);
+	expect(1e6 / calibrated(5000, -150, range) - 200).toBeCloseTo(
+		1e6 / 2550 - 1e6 / 2700,
+	);
+	expect(calibrated(2100, -500, range)).toBeCloseTo(2000);
+	expect(calibrated(6500, 150, range)).toBeCloseTo(6500);
+});

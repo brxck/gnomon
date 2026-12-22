@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { profile, range, values } from "../curve";
 
+export const offsetK = z.number().min(-1700).max(7300);
 const id = z.string().min(1);
 export const capabilities = z.strictObject({
 	kelvin: range,
@@ -25,7 +26,14 @@ export const config = z
 		verifiedModels: z.array(id).default([]),
 		profiles: map(profile),
 		rooms: map(z.object({ profile: id, sleepEntity: id })),
-		lights: map(z.object({ room: id, coordinator: id, capabilities })),
+		lights: map(
+			z.object({
+				room: id,
+				coordinator: id,
+				cctOffsetK: offsetK.optional(),
+				capabilities,
+			}),
+		),
 		groups: map(z.object({ topic: id, lights: z.array(id).nonempty() })),
 		remotes: map(
 			map(

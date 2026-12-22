@@ -7,13 +7,14 @@ import {
 } from "node:fs";
 import { z } from "zod";
 import type { Command, State } from "../core";
-import type { Config } from "../core/config";
+import { type Config, offsetK } from "../core/config";
 import type { Sun, Values } from "../curve";
 import { Controller } from "./controller";
 import { privacy } from "./privacy";
 
 const hold = z.object({ value: z.number(), until: z.number().nullable() });
 const snapshot = z.object({
+	offsets: z.record(z.string(), offsetK).optional(),
 	switches: z.record(z.string(), z.boolean()),
 	lights: z.record(
 		z.string(),
@@ -35,6 +36,11 @@ export function restore(c: Controller, saved: Snapshot) {
 	for (const [key, on] of Object.entries(saved.switches))
 		if (c.switches.has(key)) c.switches.set(key, on);
 	for (const [id, s] of c.states) {
+		const offset = saved.offsets?.[id];
+		if (typeof offset === "number") {
+			c.offsets.set(id, offset);
+			s.cctOffsetK = offset;
+		}
 		for (const axis of ["brightnessPct", "kelvin"] as const) {
 			const h = saved.lights[id]?.[axis];
 			if (h) s.overrides[axis] = { value: h.value, until: h.until ?? Infinity };
@@ -50,6 +56,7 @@ export function restore(c: Controller, saved: Snapshot) {
 }
 export function serialize(c: Controller) {
 	return JSON.stringify({
+		offsets: c.offsets.size ? Object.fromEntries(c.offsets) : undefined,
 		switches: Object.fromEntries(c.switches),
 		lights: Object.fromEntries(
 			Array.from(c.states, ([id, s]) => [id, s.overrides]),
@@ -65,6 +72,7 @@ export type Header = {
 	saved: Snapshot;
 };
 export type Input =
+	| { type: "calibrate"; light: string; cctOffsetK: number }
 	| { type: "mqtt"; topic: string; value: unknown; retained: boolean }
 	| { type: "tick"; minute: number }
 	| { type: "flush" };
@@ -108,7 +116,12 @@ export function session(
 			if (input.type === "mqtt")
 				c.receive(input.topic, input.value, input.retained);
 			else if (input.type === "tick") c.tick(input.minute);
-			else c.flush();
+			else if (input.type === "calibrate") {
+				if (c.states.has(input.light)) {
+					c.offsets.set(input.light, input.cctOffsetK);
+					c.pass(input.light, input);
+				}
+			} else c.flush();
 			return { at, input, decisions };
 		},
 	};
