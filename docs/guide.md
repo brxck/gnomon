@@ -92,6 +92,13 @@ Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
 
 ## Status server and API
 
+Open `http://127.0.0.1:8080/` for the live status page: the curve now and
+what's coming up, a card per room with its mode and lights, and recent
+events. It updates over the event stream below, and a banner shows when
+the stream or the MQTT broker is down. Changing a mode needs the token if
+one is set; the page asks for it after the first refused write and keeps it
+in the browser.
+
 The status server listens on `127.0.0.1:8080` by default. Set `GNOMON_HOST`
 and `PORT` to change the bind address. For Docker use `0.0.0.0` and restrict
 network access. `GNOMON_ALLOWED_HOSTS` replaces the comma-separated hostname
@@ -110,6 +117,19 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   to set every room. Modes are `following`, `sleep` and `paused`.
 - `PUT /api/calibration` and the legacy `/calibration` accept 25 K steps,
   capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config value.
+
+### Working on the page
+
+`bun run dev` runs the real controller and the status page against the
+simulated house in real time, with no broker. The page hot-reloads as you
+edit `src/service/ui/`. `PORT` sets the port (8080) and `DEV_TIME=21:15`
+shifts the clock to that local time. Send the process `SIGUSR1` to drop or
+restore the broker connection and `SIGUSR2` to take the kitchen lights
+offline or back.
+
+The page is Preact with `@preact/signals`, bundled by Bun's HTML import and
+styled by `design/ui/gnomon.css`. Each light row subscribes only to its own
+light's signal.
 
 ## Docker
 

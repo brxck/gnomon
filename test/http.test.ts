@@ -26,7 +26,7 @@ async function setup() {
 		api.update(input, run(header.at + 1, input).decisions);
 	}
 	const api = await serve(c, dispatch, header.minute, {
-		port: 5171,
+		port: 0,
 		token: "test",
 	});
 	const get = (path: string, headers?: Record<string, string>) =>
