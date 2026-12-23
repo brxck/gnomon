@@ -207,6 +207,30 @@ Export config writes config.json with the changes merged, in the file's own
 shape: keys it leaves to the schema defaults stay out unless a change set
 them.
 
+#### Editing a profile on the Curve page
+
+The Curve page lists the picked profile's settings under the chart, in
+groups: Colour, Evening, Sunrise, Sunset and Sleep. Numbers and times step
+with − and +, within the schema's limits; times step by 15 minutes, in
+24-hour time. A dot after a setting's name means it differs from
+config.json, or from the schema defaults for a profile made on the page.
+The line under it gives that value, and Reset puts it back.
+
+Edits are a draft in the browser until Save. While there is one, the chart
+draws it with the saved curve dashed beside it, the readout and Moments show
+what moved, and a bar at the bottom says how many changes there are and
+which rooms saving affects, with Revert and Save. On a phone the chart
+shrinks and sticks to the top while you scroll the settings. Leaving the
+page with a draft asks first. If a sunrise's or sunset's Not before ends up
+later than its Not after, the rows turn amber and Save waits until it's
+fixed.
+
+The `⋯` button next to the profile picker makes a new profile (from the
+defaults or a copy of one), duplicates, renames or deletes the picked one.
+Names are lower case letters, numbers and dashes. Renaming moves every room
+on the profile with it. A profile can't be deleted while a room uses it:
+give those rooms another profile first.
+
 ### Working on the page
 
 `bun run dev` runs the real controller and the status page against the

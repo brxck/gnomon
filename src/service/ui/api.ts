@@ -4,10 +4,26 @@ import type { Events } from "../status";
 import type { Mode } from "./format";
 
 const KEY = "gnomon-token";
+export type Issue = { path: string; message: string };
+// A refused write, with the service's reasons by field when it gave them.
 export class WriteError extends Error {
-	constructor(readonly status: number) {
-		super(`Write failed (${status})`);
+	constructor(
+		readonly status: number,
+		readonly issues: Issue[] = [],
+	) {
+		super(issues[0]?.message ?? `Write failed (${status})`);
 	}
+}
+function issuesIn(body: unknown): Issue[] {
+	if (!body || typeof body !== "object" || !("errors" in body)) return [];
+	const list = body.errors;
+	return Array.isArray(list)
+		? list.flatMap((i) =>
+				i && typeof i.path === "string" && typeof i.message === "string"
+					? [{ path: i.path, message: i.message }]
+					: [],
+			)
+		: [];
 }
 function token() {
 	try {
@@ -16,7 +32,7 @@ function token() {
 		return null;
 	}
 }
-async function send(method: string, path: string, body?: unknown) {
+export async function send(method: string, path: string, body?: unknown) {
 	const request = () => {
 		const t = token();
 		const init: RequestInit = {
@@ -37,7 +53,11 @@ async function send(method: string, path: string, body?: unknown) {
 			res = await request();
 		}
 	}
-	if (!res.ok) throw new WriteError(res.status);
+	if (!res.ok)
+		throw new WriteError(
+			res.status,
+			issuesIn(await res.json().catch(() => null)),
+		);
 	return res.json();
 }
 export const setMode = (

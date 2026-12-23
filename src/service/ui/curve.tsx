@@ -1,10 +1,13 @@
 // The Curve page: a profile's brightness and colour through the day, a
 // scrubber with a glowing readout, its moments, what calibrated lights get
-// at the scrubbed time, and the profile's settings, read-only.
+// at the scrubbed time, and the profile's settings, editable in place.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Profile } from "../../curve";
+import type { Events } from "../status";
+import { configView, loadConfig } from "./config";
 import { type Curve, curveAt } from "./day";
+import { curveOf, differing, momentsOf } from "./fields";
 import {
 	calibrated,
 	dateLabel,
@@ -18,12 +21,17 @@ import {
 	phase,
 	roomName,
 	signed,
-	span,
 } from "./format";
 import { Swatch } from "./parts";
+import {
+	draft,
+	ProfileEditor,
+	ProfileMenu,
+	ProfileSheets,
+	picked,
+} from "./profile";
 import type { Store } from "./store";
 
-const picked = signal<string | null>(null);
 const scrubbed = signal<number | null>(null);
 
 type Series = { cls: string; pts: [number, number][]; area?: boolean };
@@ -177,13 +185,26 @@ const MOMENT_SHORT: Record<string, string> = {
 function Charts(p: {
 	profile: Profile;
 	curve: Curve;
+	// The saved curve, dashed, while a draft is shown.
+	was: Curve | null;
 	moments: Moments;
 	at: number;
+	// Smaller, while editing on a phone with the chart stuck to the top.
+	compact: boolean;
 }) {
-	const { profile, curve } = p;
+	const { profile, curve, was } = p;
 	const ms = moments(p.moments);
 	const pts = (f: (i: number) => number) =>
 		curve.kelvin.map((_, i): [number, number] => [i * 5, f(i)]);
+	const saved = (axis: "brightnessPct" | "kelvin"): Series[] =>
+		was
+			? [
+					{
+						cls: "s-target",
+						pts: was[axis].map((v, i): [number, number] => [i * 5, v]),
+					},
+				]
+			: [];
 	const sunrise = ms.find((m) => m.label === "Sunrise")?.at ?? 0;
 	const night = [
 		{ from: 0, to: Math.max(0, sunrise - 15) },
@@ -207,7 +228,7 @@ function Charts(p: {
 				Brightness <span>%</span>
 			</h3>
 			<Chart
-				height={190}
+				height={p.compact ? 120 : 190}
 				top={36}
 				y={[0, 100]}
 				ticks={[0, 50, 100]}
@@ -218,6 +239,7 @@ function Charts(p: {
 				cursor={p.at}
 				onPick={pick}
 				series={[
+					...saved("brightnessPct"),
 					{
 						cls: "s-curve",
 						pts: pts((i) => curve.brightnessPct[i] ?? 0),
@@ -236,10 +258,10 @@ function Charts(p: {
 				Colour temperature <span>K</span>
 			</h3>
 			<Chart
-				height={170}
-				top={20}
+				height={p.compact ? 96 : 170}
+				top={p.compact ? 8 : 20}
 				y={[2000, 6000]}
-				ticks={[2000, 4000, 6000]}
+				ticks={p.compact ? [2000, 6000] : [2000, 4000, 6000]}
 				fmtY={(v) => `${v / 1000}k`}
 				axis
 				night={night}
@@ -248,6 +270,7 @@ function Charts(p: {
 				cursor={p.at}
 				onPick={pick}
 				series={[
+					...saved("kelvin"),
 					{ cls: "s-curve", pts: pts((i) => curve.kelvin[i] ?? 0) },
 					{
 						cls: "s-sleep",
@@ -270,33 +293,155 @@ function Charts(p: {
 	);
 }
 
-function params(p: Profile): [string, string, string][] {
-	return [
-		[
-			"Colour range",
-			`${fmtK(p.kelvin[0])}–${fmtK(p.kelvin[1])}\u00a0K`,
-			"kelvin",
-		],
-		[
-			"Sunrise window",
-			`${hhmm(p.sunrise.earliest)}–${hhmm(p.sunrise.latest)}${p.sunrise.offset ? `, ${signed(p.sunrise.offset, " min")}` : ""}`,
-			"sunrise",
-		],
-		[
-			"Sunset window",
-			`${hhmm(p.sunset.earliest)}–${hhmm(p.sunset.latest)}${p.sunset.offset ? `, ${signed(p.sunset.offset, " min")}` : ""}`,
-			"sunset",
-		],
-		["Full day at", `${p.fullDayElevation}° sun`, "fullDayElevation"],
-		["Bedtime", hhmm(p.bedtime), "bedtime"],
-		["Evening dim", span(p.dimMinutes), "dimMinutes"],
-		["Evening level", `${p.eveningPct}%`, "eveningPct"],
-		["Sleep", `${p.sleep.brightnessPct}% · ${K(p.sleep.kelvin)}`, "sleep"],
-		["Warm on dim", p.warmOnDim ? "On" : "Off", "warmOnDim"],
-	];
+// Phones get the compact sticky chart while editing.
+const narrowQuery =
+	typeof matchMedia === "undefined" ? null : matchMedia("(max-width: 899px)");
+const narrow = signal(narrowQuery?.matches ?? false);
+narrowQuery?.addEventListener("change", (e) => {
+	narrow.value = e.matches;
+});
+// A draft that differs from its saved profile.
+export function dirty(profiles: Record<string, Profile>) {
+	const d = draft.value;
+	const saved = d ? profiles[d.name] : undefined;
+	return !!d && !!saved && differing(d.values, saved).length > 0;
+}
+if (typeof window !== "undefined")
+	window.addEventListener("beforeunload", (e) => {
+		if (draft.value) e.preventDefault();
+	});
+
+type Point = ReturnType<typeof curveAt>;
+type DayMoments = Moments;
+
+function Legend({ editing }: { editing: boolean }) {
+	return (
+		<div class="legend">
+			<span>
+				<i class="curve" />
+				{editing ? "Editing" : "Curve"}
+			</span>
+			{editing ? (
+				<span>
+					<i class="target" />
+					Saved
+				</span>
+			) : null}
+			<span>
+				<i class="sleep" />
+				Sleep target
+			</span>
+			<span>
+				<i class="band sleep" />
+				Night
+			</span>
+		</div>
+	);
+}
+
+// The scrubbed time's level. While editing, `w` is the saved curve's level,
+// shown beside it when the draft moves it.
+function Readout(p: {
+	at: number;
+	v: Point;
+	w: Point | null;
+	moments: DayMoments;
+}) {
+	const { v, w } = p;
+	const moved =
+		w !== null &&
+		(Math.round(v.brightnessPct) !== Math.round(w.brightnessPct) ||
+			Math.abs(v.kelvin - w.kelvin) > 5);
+	return (
+		<div class="readout" aria-live="polite">
+			<Swatch k={v.kelvin} b={v.brightnessPct} cls="lg" />
+			<time class="big">{hhmm(p.at)}</time>
+			<span class="big">
+				{Math.round(v.brightnessPct)}% · {fmtK(v.kelvin)} K
+			</span>
+			<span class="faint">
+				{moved
+					? `saved ${Math.round(w.brightnessPct)}% · ${fmtK(w.kelvin)} K`
+					: phase(p.moments, p.at)}
+			</span>
+		</div>
+	);
+}
+
+// The day's moments, each one a draft moves marked with its saved time.
+type LightView = Events["light"];
+
+// What each calibrated light gets at the scrubbed time.
+function Calibrated(p: { lights: LightView[]; at: number; v: Point }) {
+	if (!p.lights.length) return null;
+	return (
+		<section class="card">
+			<div class="card-head">
+				<h2>Calibrated lights</h2>
+				<span class="faint">at {hhmm(p.at)}</span>
+			</div>
+			<table class="caltab" aria-label="Calibrated lights">
+				<thead>
+					<tr>
+						<th scope="col">Light</th>
+						<th scope="col">Offset</th>
+						<th scope="col">Gets</th>
+					</tr>
+				</thead>
+				<tbody>
+					{p.lights.map((l) => {
+						const k = calibrated(p.v.kelvin, l.cctOffsetK, l.caps.kelvin);
+						return (
+							<tr key={l.id}>
+								<td>{l.id}</td>
+								<td class="v">{signed(l.cctOffsetK)}</td>
+								<td class="v">
+									<Swatch k={k} b={p.v.brightnessPct} />
+									{K(k)}
+								</td>
+							</tr>
+						);
+					})}
+				</tbody>
+			</table>
+		</section>
+	);
+}
+
+function MomentList(p: { now: DayMoments; was: DayMoments }) {
+	const was = moments(p.was);
+	return (
+		<section class="card">
+			<h2>Moments</h2>
+			<ul class="moments">
+				{moments(p.now).map((m) => {
+					const before = was.find((x) => x.label === m.label)?.at;
+					const shift = before !== undefined && before !== m.at;
+					return (
+						<li key={m.label} class={shift ? "moved" : undefined}>
+							<span>{m.label}</span>
+							<span class="in">{shift ? `was ${hhmm(before)}` : null}</span>
+							<time>{hhmm(m.at)}</time>
+						</li>
+					);
+				})}
+			</ul>
+		</section>
+	);
 }
 
 export function CurvePage({ store }: { store: Store }) {
+	// The saved settings' sources and baselines, refreshed when they change.
+	const changes = store.settings.value.changes;
+	const profileSet = store.profiles.value;
+	useEffect(() => {
+		void loadConfig();
+	}, [changes, profileSet]);
+	const editing = dirty(profileSet);
+	useEffect(() => {
+		document.body.classList.toggle("dirty", editing);
+		return () => document.body.classList.remove("dirty");
+	}, [editing]);
 	const house = store.house.value;
 	const day = store.day.value;
 	const profiles = store.profiles.value;
@@ -319,8 +464,18 @@ export function CurvePage({ store }: { store: Store }) {
 			</main>
 		);
 	const at = scrubbed.value ?? Math.round(house.minute / 5) * 5;
-	const v = curveAt(curve, at);
-	const ms = moments(info.moments);
+	// While a draft of this profile differs, everything shows the draft, and
+	// the saved curve is drawn dashed beside it.
+	const d = draft.value;
+	const values =
+		d?.name === name && differing(d.values, profile).length ? d.values : null;
+	const shown = values ?? profile;
+	const shownCurve = values ? curveOf(values, house.sun) : curve;
+	const shownMoments = values ? momentsOf(values, house.sun) : info.moments;
+	const v = curveAt(shownCurve, at);
+	const w = curveAt(curve, at);
+	const rooms = roomsOf(name).map((r) => r.id);
+	const view = configView.value?.profiles[name];
 	const lights = roomsOf(name)
 		.flatMap((r) => r.lights)
 		.flatMap((id) => store.lights.get(id)?.value ?? [])
@@ -342,6 +497,8 @@ export function CurvePage({ store }: { store: Store }) {
 					<select
 						id="prof"
 						value={name}
+						disabled={editing}
+						title={editing ? "Save or revert first" : undefined}
 						onChange={(e) => {
 							picked.value = e.currentTarget.value;
 						}}
@@ -352,6 +509,11 @@ export function CurvePage({ store }: { store: Store }) {
 							</option>
 						))}
 					</select>
+					<ProfileMenu
+						name={name}
+						rooms={rooms}
+						disabled={editing || store.offline.value}
+					/>
 					<span class="faint">
 						{roomsOf(name)
 							.map((r) => roomName(r.id))
@@ -360,26 +522,15 @@ export function CurvePage({ store }: { store: Store }) {
 				</div>
 			</div>
 			<main class="curve-layout">
-				<section class="card" aria-label="Today’s curve">
-					<div class="legend">
-						<span>
-							<i class="curve" />
-							Curve
-						</span>
-						<span>
-							<i class="sleep" />
-							Sleep target
-						</span>
-						<span>
-							<i class="band sleep" />
-							Night
-						</span>
-					</div>
+				<section class="card chart-card" aria-label="Today’s curve">
+					<Legend editing={values !== null} />
 					<Charts
-						profile={profile}
-						curve={curve}
-						moments={info.moments}
+						profile={shown}
+						curve={shownCurve}
+						was={values ? curve : null}
+						moments={shownMoments}
 						at={at}
+						compact={!!values && narrow.value}
 					/>
 					<label class="sr" for="scrub">
 						Time of day
@@ -397,80 +548,27 @@ export function CurvePage({ store }: { store: Store }) {
 							scrubbed.value = Number(e.currentTarget.value);
 						}}
 					/>
-					<div class="readout" aria-live="polite">
-						<Swatch k={v.kelvin} b={v.brightnessPct} cls="lg" />
-						<time class="big">{hhmm(at)}</time>
-						<span class="big">
-							{Math.round(v.brightnessPct)}% · {fmtK(v.kelvin)} K
-						</span>
-						<span class="faint">{phase(info.moments, at)}</span>
-					</div>
+					<Readout at={at} v={v} w={values ? w : null} moments={shownMoments} />
 				</section>
 				<aside class="stack">
-					<section class="card">
-						<h2>Moments</h2>
-						<ul class="moments">
-							{ms.map((m) => (
-								<li key={m.label}>
-									<span>{m.label}</span>
-									<span class="in" />
-									<time>{hhmm(m.at)}</time>
-								</li>
-							))}
-						</ul>
-					</section>
-					{lights.length ? (
-						<section class="card">
-							<div class="card-head">
-								<h2>Calibrated lights</h2>
-								<span class="faint">at {hhmm(at)}</span>
-							</div>
-							<table class="caltab" aria-label="Calibrated lights">
-								<thead>
-									<tr>
-										<th scope="col">Light</th>
-										<th scope="col">Offset</th>
-										<th scope="col">Gets</th>
-									</tr>
-								</thead>
-								<tbody>
-									{lights.map((l) => {
-										const k = calibrated(v.kelvin, l.cctOffsetK, l.caps.kelvin);
-										return (
-											<tr key={l.id}>
-												<td>{l.id}</td>
-												<td class="v">{signed(l.cctOffsetK)}</td>
-												<td class="v">
-													<Swatch k={k} b={v.brightnessPct} />
-													{K(k)}
-												</td>
-											</tr>
-										);
-									})}
-								</tbody>
-							</table>
-						</section>
-					) : null}
-					<section class="card">
-						<div class="card-head">
-							<h2>Profile</h2>
-							<code class="faint">{name}</code>
-						</div>
-						<dl class="params">
-							{params(profile).map(([a, b, c]) => [
-								<dt key={`${c}t`}>{a}</dt>,
-								<dd key={`${c}v`}>{b}</dd>,
-								<dd key={`${c}k`}>
-									<code>{c}</code>
-								</dd>,
-							])}
-						</dl>
-						<p class="faint foot">
-							Read-only. Change <code>config.json</code> and restart to compare.
-						</p>
-					</section>
+					<ProfileEditor
+						name={name}
+						saved={profile}
+						view={view}
+						rooms={rooms}
+						sun={house.sun}
+						offline={store.offline.value}
+					/>
+					<MomentList now={shownMoments} was={info.moments} />
+					<Calibrated lights={lights} at={at} v={v} />
 				</aside>
 			</main>
+			<ProfileSheets
+				name={name}
+				names={Object.keys(profiles)}
+				rooms={rooms}
+				fromConfig={view ? view.from !== null : true}
+			/>
 		</>
 	);
 }
