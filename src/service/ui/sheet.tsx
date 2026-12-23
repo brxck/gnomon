@@ -39,10 +39,12 @@ const FOCUSABLE =
 
 // The dialog shell: focus moves in and is trapped, Escape and a downward
 // swipe close it, and focus goes back to where it came from.
-function Dialog(p: {
+export function Dialog(p: {
 	onClose: () => void;
 	fallback: () => HTMLElement | null;
 	children: ComponentChildren;
+	// "small-sheet" for a short one, such as a name or a confirmation.
+	cls?: string;
 }) {
 	const ref = useRef<HTMLElement>(null);
 	const [opener] = useState(() =>
@@ -143,7 +145,7 @@ function Dialog(p: {
 			<div class="scrim" ref={scrim} />
 			<aside
 				ref={ref}
-				class="sheet"
+				class={p.cls ? `sheet ${p.cls}` : "sheet"}
 				role="dialog"
 				aria-modal="true"
 				aria-labelledby="sheet-h"
@@ -155,7 +157,7 @@ function Dialog(p: {
 	);
 }
 
-function Head(p: {
+export function Head(p: {
 	icon: ComponentChildren;
 	title: string;
 	sub: string;

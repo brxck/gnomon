@@ -14,6 +14,13 @@ export function createStore() {
 	const layout = signal<Layout>([]);
 	const house = signal<Events["house"] | null>(null);
 	const profiles = signal<Status["profiles"]>({});
+	const settings = signal<Status["settings"]>({
+		fallback: null,
+		changes: 0,
+		rooms: {},
+	});
+	// The last button pressed on any remote, for pairing.
+	const action = signal<Events["action"] | null>(null);
 	const broker = signal<Events["broker"]>({ connected: false, ready: false });
 	const log = signal<Log[]>([]);
 	const day = signal<Status["day"] | null>(null);
@@ -64,6 +71,7 @@ export function createStore() {
 			relayout();
 			house.value = s.house;
 			profiles.value = s.profiles;
+			settings.value = s.settings;
 			broker.value = s.broker;
 			log.value = s.log.slice(-LOG);
 			day.value = s.day;
@@ -122,6 +130,15 @@ export function createStore() {
 				if (put(history, id, h)) histories.value++;
 				return;
 			}
+			case "profiles":
+				profiles.value = data as Events["profiles"];
+				return;
+			case "settings":
+				settings.value = data as Events["settings"];
+				return;
+			case "action":
+				action.value = data as Events["action"];
+				return;
 		}
 	}
 	function streamState(state: Link, at = serviceNow()) {
@@ -159,6 +176,8 @@ export function createStore() {
 		layout,
 		house,
 		profiles,
+		settings,
+		action,
 		broker,
 		log,
 		day,
@@ -191,6 +210,9 @@ export function connect(store: Store, url = "/api/events") {
 		"log",
 		"day",
 		"history",
+		"profiles",
+		"settings",
+		"action",
 	] as const;
 	let source: EventSource;
 	let timer: ReturnType<typeof setTimeout> | undefined;
