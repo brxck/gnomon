@@ -105,9 +105,8 @@ function Fallback({ view }: { view: ConfigView }) {
 	return (
 		<div class="wide">
 			<Banner kind="warn" icon="late">
-				<b>Saved settings don’t fit config.json,</b> so Gnomon started from
-				config.json alone. They’re kept: reset the change that doesn’t fit
-				below, or everything.
+				<b>Saved settings don’t fit config.json.</b> Using config.json alone
+				until you reset the change below.
 				<ul class="issues">
 					{(view.fallback ?? []).map((i) => (
 						<li key={i.path}>
@@ -160,17 +159,10 @@ function HoldCard({ store, view }: { store: Store; view: ConfigView }) {
 		<section class="card" aria-labelledby="ttl-h">
 			<div class="card-head">
 				<h2 id="ttl-h">Manual changes</h2>
-				<span class="faint">
-					<code>holdTtlMs</code>
-				</span>
 			</div>
-			<p class="help">
-				A light changed by hand, an app or a remote is left alone until it’s
-				turned off, or for this long.
-			</p>
 			<div class={`mrow prow${change ? " over" : ""}`}>
 				<span class="name">
-					<span class="lbl">Manual changes last</span>
+					<span class="lbl">Last for</span>
 					{change ? (
 						<small class="def">
 							config.json {hours(h.config)} ·{" "}
@@ -273,9 +265,6 @@ function RemotesCard({ store, view }: { store: Store; view: ConfigView }) {
 					{remotes.length} remote{remotes.length === 1 ? "" : "s"}
 				</span>
 			</div>
-			<p class="help">
-				Button names are Zigbee2MQTT <code>action</code> values.
-			</p>
 			{remotes.map((r) => {
 				const last = view.seen[r]?.[0];
 				return (
@@ -355,10 +344,6 @@ function RemotesCard({ store, view }: { store: Store; view: ConfigView }) {
 					</button>
 				</div>
 			)}
-			<p class="faint foot">
-				Add a remote, then press any of its buttons: Gnomon picks it up from
-				Zigbee2MQTT.
-			</p>
 		</section>
 	);
 }
@@ -374,11 +359,6 @@ function SavedCard({ view }: { view: ConfigView }) {
 					{n} change{n === 1 ? "" : "s"}
 				</span>
 			</div>
-			<p class="help">
-				<code>config.json</code> is the starting point. What you change in
-				Gnomon is kept in its state file, checked like <code>config.json</code>{" "}
-				and used straight away, with no restart.
-			</p>
 			{n ? (
 				<ul class="overrides">
 					{view.changes.map((c) => {
@@ -454,9 +434,7 @@ function SavedCard({ view }: { view: ConfigView }) {
 				</p>
 			) : null}
 			<p class="faint foot">
-				Export config downloads <code>config.json</code> with these changes
-				merged in, ready to replace the file. Defaults the file leaves out stay
-				out.
+				Export merges these into <code>config.json</code>
 			</p>
 		</section>
 	);
@@ -485,7 +463,7 @@ function ConfigOnly({ view }: { view: ConfigView }) {
 		<details class="card adv">
 			<summary>
 				<h2>In config.json only</h2>
-				<span class="faint">and the environment · restart to change</span>
+				<span class="faint">restart to change</span>
 				<Icon k="chev" />
 			</summary>
 			<dl class="params">
@@ -499,10 +477,7 @@ function ConfigOnly({ view }: { view: ConfigView }) {
 					</>
 				))}
 			</dl>
-			<p class="faint foot">
-				Wakes are edited from the room’s wake line, and calibration and White
-				via colour from the light sheet, on Status.
-			</p>
+			<p class="faint foot">Wakes and calibration: on Status</p>
 		</details>
 	);
 }
@@ -676,9 +651,7 @@ function Fields(p: {
 						step={100}
 						onChange={(v) => set({ kelvin: v })}
 					/>
-					<p class="faint foot">
-						The light is held at these values, like any manual change.
-					</p>
+					<p class="faint foot">Held like a manual change</p>
 				</>
 			);
 		case "step":
@@ -846,7 +819,6 @@ function ButtonEditor(p: { view: ConfigView; sheet: ButtonSheet }) {
 					Save
 				</button>
 			</div>
-			<p class="faint foot">Saved buttons work at once; press it to try.</p>
 		</Dialog>
 	);
 }
@@ -871,15 +843,10 @@ function ResetSheet({ view }: { view: ConfigView }) {
 					</span>
 				}
 				title="Reset everything?"
-				sub="Back to config.json"
+				sub={`Drops ${n} change${n === 1 ? "" : "s"}`}
 				onClose={close}
 			/>
-			<p class="help">
-				The {n} change{n === 1 ? "" : "s"} saved here {n === 1 ? "is" : "are"}{" "}
-				dropped, and Gnomon uses <code>config.json</code> as it is. Profiles
-				made here are deleted, and rooms on them go back to their{" "}
-				<code>config.json</code> profile.
-			</p>
+			<p class="help">Profiles made here are deleted</p>
 			<div class="export">
 				<button
 					type="button"
