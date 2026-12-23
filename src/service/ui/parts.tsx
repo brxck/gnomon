@@ -1,6 +1,7 @@
 // Small shared pieces: icons, the status component, swatches, mode menus.
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
+import { kelvinGlow } from "./day";
 import { kelvinRGB, type Mode } from "./format";
 import { glyphs } from "./glyphs";
 
@@ -29,11 +30,27 @@ export function St(p: { kind: string; word: string; more?: string }) {
 		</>
 	);
 }
-export function Swatch({ k, cls = "" }: { k: number | null; cls?: string }) {
+// Swatches glow in the light's actual colour, stronger when brighter.
+export function Swatch({
+	k,
+	b = 60,
+	cls = "",
+}: {
+	k: number | null;
+	b?: number | null;
+	cls?: string;
+}) {
 	return k == null ? (
 		<span class={`swatch none ${cls}`} />
 	) : (
-		<span class={`swatch ${cls}`} style={{ background: kelvinRGB(k) }} />
+		<span
+			class={`swatch glow ${cls}`}
+			style={{
+				background: kelvinRGB(k),
+				"--glow": kelvinGlow(k),
+				"--gb": (Math.max(0, Math.min(100, b ?? 0)) / 100).toFixed(2),
+			}}
+		/>
 	);
 }
 export function Banner(p: {

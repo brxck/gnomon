@@ -1,4 +1,4 @@
-// Icon glyphs from design/ui/mock.js. Each draws in currentColor.
+// Icon glyphs from design/ui-v3/mock.js. Each draws in currentColor.
 export const glyphs: Record<string, string> = {
 	switch:
 		'<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="2"/>',
@@ -34,6 +34,11 @@ export const glyphs: Record<string, string> = {
 	minus:
 		'<path d="M3.5 8h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
 	plus: '<path d="M3.5 8h9M8 3.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+	preview:
+		'<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/>',
+	sun: '<circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+	sunset:
+		'<path d="M3.5 11a4.5 4.5 0 0 1 9 0z" fill="currentColor"/><path d="M1.5 13.5h13M8 2.5v2M3.2 5.2l1.4 1.4M12.8 5.2l-1.4 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
 	ok: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M5 8.2l2 2 4-4.4" fill="none" stroke="var(--surface)" stroke-width="1.7" stroke-linecap="round"/>',
 };
 for (const [alias, name] of [

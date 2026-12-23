@@ -1,9 +1,8 @@
-// The Status page: Now card, room cards with one row per light, Recent.
+// The Status page: Now card with the house scrubber and the horizon band,
+// room cards with one row per light and its day strip, and Recent.
 import { type Signal, signal, useComputed } from "@preact/signals";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Profile, Sun } from "../../curve";
-import { target } from "../../curve/solar";
 import { setMode } from "./api";
+import { bars, curveAt, marks, previewOf, sunAt } from "./day";
 import {
 	clockTime,
 	dateLabel,
@@ -11,11 +10,12 @@ import {
 	type House,
 	hasColour,
 	hhmm,
-	kelvinRGB,
+	type Light,
 	type Mode,
 	mainProfile,
 	moments,
 	phase,
+	type Row,
 	recent,
 	roomName,
 	roomSummary,
@@ -23,9 +23,13 @@ import {
 	sleepTarget,
 	span,
 } from "./format";
+import { Horizon } from "./horizon";
 import { Banner, Icon, ModeControl, openMenu, St, Swatch } from "./parts";
 import { openSheet, sheet } from "./route";
+import { PreviewBar, preview, Scrubber } from "./scrub";
 import type { Store } from "./store";
+import { Axis, DayStrip, sunBars } from "./strip";
+import { Ticking } from "./tick";
 
 const failure = signal<string | null>(null);
 
@@ -46,153 +50,54 @@ async function pick(store: Store, mode: Mode, room?: string) {
 	}
 }
 
-function DayStrip(p: {
-	profile: Profile;
-	sun: Sun;
-	minute: number;
-	at: number[];
-}) {
-	const ref = useRef<HTMLDivElement>(null);
-	const [W, setW] = useState(320);
-	const [hover, setHover] = useState<number | null>(null);
-	useEffect(() => {
-		const el = ref.current;
-		if (!el) return;
-		const ro = new ResizeObserver(() => setW(el.clientWidth || 320));
-		ro.observe(el);
-		return () => ro.disconnect();
-	}, []);
-	const pts = useMemo(() => {
-		const out: { b: number; k: number }[] = [];
-		for (let t = 0; t <= 1440; t += 10) {
-			const v = target(p.profile, t, p.sun);
-			out.push({ b: v.brightnessPct, k: v.kelvin });
-		}
-		return out;
-	}, [p.profile, p.sun]);
-	const H = 64;
-	const padL = 40;
-	const padR = 8;
-	const padT = 8;
-	const padB = 20;
-	const x = (m: number) => padL + (m / 1440) * (W - padL - padR);
-	const y = (v: number) => padT + (1 - v / 100) * (H - padT - padB);
-	const d = pts
-		.map(
-			(v, i) => `${i ? "L" : "M"}${x(i * 10).toFixed(1)},${y(v.b).toFixed(1)}`,
-		)
-		.join("");
-	const step = W < 500 ? 360 : 180;
-	const ticks: number[] = [];
-	for (let m = 0; m <= 1440; m += step) ticks.push(m);
-	const stops = pts
-		.filter((_, i) => i % 3 === 0)
-		.map((v, i) => `${kelvinRGB(v.k)} ${((i * 30 * 100) / 1440).toFixed(1)}%`);
-	const tip = hover == null ? null : pts[Math.round(hover / 10)];
-	function move(e: PointerEvent) {
-		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-		const m = ((e.clientX - r.left - padL) / (W - padL - padR)) * 1440;
-		setHover(Math.max(0, Math.min(1440, m)));
-	}
-	return (
-		<div class="daystrip">
-			<div
-				class="chart"
-				ref={ref}
-				onPointerMove={move}
-				onPointerLeave={() => setHover(null)}
-			>
-				<svg
-					viewBox={`0 0 ${W} ${H}`}
-					height={H}
-					role="img"
-					aria-label="Brightness through the day"
-				>
-					{[0, 100].map((v) => (
-						<g key={v}>
-							<line
-								class={v === 0 ? "base" : "grid"}
-								x1={padL}
-								x2={W - padR}
-								y1={y(v)}
-								y2={y(v)}
-							/>
-							<text x={padL - 6} y={y(v) + 4} text-anchor="end">{`${v}%`}</text>
-						</g>
-					))}
-					{ticks.map((m) => (
-						<text key={m} x={x(m)} y={H - 4} text-anchor="middle">
-							{hhmm(m).slice(0, 2)}
-						</text>
-					))}
-					{p.at.map((m) => (
-						<line
-							key={m}
-							class="vline"
-							x1={x(m)}
-							x2={x(m)}
-							y1={padT - 2}
-							y2={H - padB}
-						/>
-					))}
-					<path class="area" d={`${d}L${x(1440)},${y(0)}L${x(0)},${y(0)}Z`} />
-					<path class="s-curve" d={d} vector-effect="non-scaling-stroke" />
-					<line
-						class="nowline"
-						x1={x(p.minute)}
-						x2={x(p.minute)}
-						y1={padT - 4}
-						y2={H - padB}
-					/>
-					<circle cx={x(p.minute)} cy={padT - 4} r="3" fill="var(--ink)" />
-					<line
-						class="cursor"
-						x1={x(hover ?? 0)}
-						x2={x(hover ?? 0)}
-						y1={padT}
-						y2={H - padB}
-						visibility={hover == null ? "hidden" : "visible"}
-					/>
-				</svg>
-				{tip && hover != null ? (
-					<div
-						class="tip"
-						style={{
-							left: `${Math.max(70, Math.min(W - 70, x(hover)))}px`,
-							top: "8px",
-						}}
-					>
-						<b>{hhmm(hover)}</b> · {Math.round(tip.b)}% · {fmtK(tip.k)} K
-					</div>
-				) : null}
-			</div>
-			<div
-				class="kstrip"
-				style={{
-					marginLeft: `${padL}px`,
-					marginRight: `${padR}px`,
-					background: `linear-gradient(90deg, ${stops.join(",")})`,
-				}}
-			/>
-		</div>
-	);
-}
+const int = (n: number) => String(Math.round(n));
+const values = (b: number, k: number) =>
+	`${Math.round(b)} percent, ${Math.round(k)} kelvin`;
 
-function NowCard({ store }: { store: Store }) {
-	const house = store.house.value;
-	const profiles = store.profiles.value;
-	const offset = store.offset.value;
-	const disabled = store.offline.value;
+// The mode a room's lights are in once the house mode is applied.
+export function effectiveMode(store: Store, room: string): Mode {
+	const house = store.house.value?.mode;
+	if (house === "paused" || house === "sleep") return house;
+	return store.rooms.get(room)?.value.mode ?? "following";
+}
+// The curve a room's lights get at a minute: its profile, or sleep.
+function roomCurve(store: Store, room: string, minute: number) {
+	const r = store.rooms.get(room)?.value;
+	const p = r ? store.profiles.value[r.profile] : undefined;
+	const c = r ? store.day.value?.curves[r.profile] : undefined;
+	if (!p || !c) return null;
+	return effectiveMode(store, room) === "sleep" ? p.sleep : curveAt(c, minute);
+}
+// The house's main profile and its curve samples, for the Now card.
+function houseProfile(store: Store) {
 	store.layout.value;
+	const profiles = store.profiles.value;
 	const rooms = Object.fromEntries(
 		[...store.rooms].map(([k, r]) => [k, r.peek()]),
 	);
 	const id = mainProfile({ rooms, profiles });
-	const profile = id ? profiles[id] : undefined;
+	return {
+		id,
+		profile: id ? profiles[id] : undefined,
+		samples: id ? store.day.value?.curves[id] : undefined,
+	};
+}
+
+function NowCard({ store }: { store: Store }) {
+	const house = store.house.value;
+	const day = store.day.value;
+	const offset = store.offset.value;
+	const disabled = store.offline.value;
+	const { id, profile, samples } = houseProfile(store);
 	const curve = id ? house?.curves[id] : undefined;
 	if (!house || !profile || !curve) return null;
-	const now = house.mode === "sleep" ? profile.sleep : curve.point;
 	const minute = house.minute;
+	const t = preview.value;
+	const sleeping = house.mode === "sleep";
+	const valueAt = (m: number) =>
+		sleeping ? profile.sleep : samples ? curveAt(samples, m) : curve.point;
+	const shown =
+		t === null ? (sleeping ? profile.sleep : curve.point) : valueAt(t);
 	const ms = moments(curve.moments);
 	const upcoming = ms.filter((m) => m.at > minute);
 	const first = ms[0];
@@ -201,71 +106,157 @@ function NowCard({ store }: { store: Store }) {
 		: first
 			? [{ ...first, label: "Sunrise tomorrow", in: "" }]
 			: [];
-	// The service clock, for the date label.
 	const at = store.serviceNow();
+	const curveBars = samples
+		? bars(undefined, 0, { curve: samples, colour: true }).map((b) => ({
+				...b,
+				future: false,
+			}))
+		: [];
 	return (
-		<section class="card now" aria-labelledby="now-h">
-			<h2 id="now-h" class="sr">
-				Curve now
-			</h2>
-			<div class="now-time">
-				<span>{dateLabel(at, offset)}</span>
-				<time>{hhmm(minute)}</time>
-				<span>{phase(curve.moments, minute)}</span>
-			</div>
-			<div class="now-values">
-				<Swatch k={now.kelvin} cls="lg" />
-				<span class="big">
-					{Math.round(now.brightnessPct)}
-					<small>%</small>
-				</span>
-				<span class="big">
-					{fmtK(now.kelvin)}
-					<small>K</small>
-				</span>
-			</div>
-			<p class="phase">
-				{house.mode === "sleep"
-					? "Sleep target for the "
-					: "Curve target for the "}
-				<b>{id}</b> profile
-			</p>
-			<DayStrip
-				profile={profile}
-				sun={
-					house.sun.geometry
-						? { ...house.sun, geometry: house.sun.geometry }
-						: { sunrise: house.sun.sunrise, sunset: house.sun.sunset }
-				}
-				minute={minute}
-				at={ms.map((m) => m.at)}
-			/>
-			<ul class="moments" aria-label="Coming up">
-				{rows.map((m, i) => (
-					<li key={m.label} class={i ? undefined : "next"}>
-						<span>{m.label}</span>
-						<span class="in">{m.in}</span>
-						<time>{hhmm(m.at)}</time>
-					</li>
-				))}
-			</ul>
-			<div class="global">
-				<span>All rooms</span>
-				<ModeControl
-					scope="all"
-					label="All rooms"
-					mode={house.mode}
-					disabled={disabled}
-					items={[
-						["following", "Following", "Each room uses its own mode"],
-						["sleep", "Sleep everywhere", "Every room uses the sleep target"],
-						["paused", "Pause everything", "Gnomon sends nothing"],
-					]}
-					onPick={(m) => void pick(store, m)}
-				/>
-			</div>
-		</section>
+		<>
+			<section
+				class={`card now${t === null ? "" : " previewing"}`}
+				aria-labelledby="now-h"
+			>
+				<h2 id="now-h" class="sr">
+					Curve now
+				</h2>
+				<div class="now-time">
+					<span>{dateLabel(at, offset)}</span>
+					<time>{hhmm(t ?? minute)}</time>
+					<span>{t === null ? phase(curve.moments, minute) : "Preview"}</span>
+				</div>
+				<div class="now-values">
+					<Swatch k={shown.kelvin} b={shown.brightnessPct} cls="lg" />
+					<span class="big">
+						<Ticking v={Math.round(shown.brightnessPct)} fmt={int} />
+						<small>%</small>
+					</span>
+					<span class="big">
+						<Ticking v={Math.round(shown.kelvin / 10) * 10} fmt={fmtK} />
+						<small>K</small>
+					</span>
+				</div>
+				<p class="phase">
+					{sleeping ? "Sleep target for the " : "Curve target for the "}
+					<b>{id}</b> profile
+				</p>
+				{samples ? (
+					<div class="scrubber">
+						<Scrubber
+							minute={minute}
+							text={(m) => {
+								const v = valueAt(m);
+								return `${hhmm(m)}, ${values(v.brightnessPct, v.kelvin)}`;
+							}}
+						/>
+						<Axis labels="sparse" />
+						<div class="strip-row">
+							<DayStrip
+								bars={curveBars}
+								target={false}
+								now={minute}
+								preview={t}
+								cls="curve"
+								label="House curve today"
+							/>
+						</div>
+					</div>
+				) : null}
+				<ul class="moments" aria-label="Coming up">
+					{rows.map((m, i) => (
+						<li key={m.label} class={i ? undefined : "next"}>
+							<span>{m.label}</span>
+							<span class="in">{m.in}</span>
+							<time>{hhmm(m.at)}</time>
+						</li>
+					))}
+				</ul>
+				<div class="global">
+					<span>All rooms</span>
+					<ModeControl
+						scope="all"
+						label="All rooms"
+						mode={house.mode}
+						disabled={disabled}
+						items={[
+							["following", "Following", "Each room uses its own mode"],
+							["sleep", "Sleep everywhere", "Every room uses the sleep target"],
+							["paused", "Pause everything", "Gnomon sends nothing"],
+						]}
+						onPick={(m) => void pick(store, m)}
+					/>
+				</div>
+			</section>
+			{day ? <Horizon day={day} minute={minute} preview={t} /> : null}
+		</>
 	);
+}
+
+// One light's strip: past hours as reported, future hours as the curve.
+export function LightStrip(p: { store: Store; id: string; cls?: string }) {
+	const light = p.store.lights.get(p.id)?.value;
+	const history = p.store.history.get(p.id)?.value;
+	const house = p.store.house.value;
+	const day = p.store.day.value;
+	if (!light || !house || !day) return null;
+	const room = p.store.rooms.get(light.room)?.value;
+	const profile = room ? p.store.profiles.value[room.profile] : undefined;
+	const minute = house.minute;
+	const mode = effectiveMode(p.store, light.room);
+	const { bands, ticks } = marks(history, minute);
+	return (
+		<DayStrip
+			bars={bars(history, minute, {
+				curve: room ? day.curves[room.profile] : undefined,
+				sleep: mode === "sleep" ? profile?.sleep : undefined,
+				colour: hasColour(light),
+			})}
+			bands={bands}
+			ticks={ticks}
+			now={minute}
+			preview={preview.value}
+			label={`${p.id} today: reported until ${hhmm(minute)}, then the curve`}
+			{...(p.cls ? { cls: p.cls } : {})}
+		/>
+	);
+}
+
+// A row's numbers, live or at the previewed time, and what changed.
+function rowValues(store: Store, l: Light, v: Row) {
+	const hb = l.holds.find((h) => h.axis === "brightnessPct")?.value;
+	const hk = l.holds.find((h) => h.axis === "kelvin")?.value;
+	const out = {
+		nb: v.b.endsWith("%") ? (hb ?? l.target.brightnessPct) : null,
+		nk: v.k.endsWith("K") ? (hk ?? l.target.kelvin) : null,
+		swatch: v.swatch,
+		glow:
+			l.status === "staged"
+				? 0
+				: v.b.endsWith("%")
+					? (hb ?? l.target.brightnessPct)
+					: 0,
+		pv: false,
+		chgB: false,
+		chgK: false,
+	};
+	const t = preview.value;
+	const at = t === null ? null : roomCurve(store, l.room, t);
+	const x = at ? previewOf(l, effectiveMode(store, l.room), at) : null;
+	if (!x || x.same) return out;
+	out.pv = true;
+	out.glow = x.b ?? 0;
+	if (x.b !== null && out.nb !== null) {
+		out.chgB = Math.round(x.b) !== Math.round(out.nb);
+		out.nb = x.b;
+	}
+	if (x.k !== null && out.nk !== null) {
+		out.chgK = Math.round(x.k / 10) !== Math.round(out.nk / 10);
+		out.nk = x.k;
+		out.swatch = x.k;
+	}
+	return out;
 }
 
 function LightRow({ store, id }: { store: Store; id: string }) {
@@ -275,24 +266,52 @@ function LightRow({ store, id }: { store: Store; id: string }) {
 		return s?.kind === "light" && s.id === id;
 	}).value;
 	if (!light) return null;
-	const v = row(light.value, store.offset.value);
+	const l = light.value;
+	const v = row(l, store.offset.value);
+	const { nb, nk, swatch, glow, pv, chgB, chgK } = rowValues(store, l, v);
+	const num = (
+		n: number | null,
+		text: string,
+		held: boolean,
+		unit: "%" | "K",
+		chg: boolean,
+	) => {
+		if (n === null) return text;
+		const tk = (
+			<Ticking
+				v={unit === "%" ? Math.round(n) : Math.round(n / 10) * 10}
+				fmt={unit === "%" ? int : fmtK}
+				cls={chg ? "chg" : ""}
+			/>
+		);
+		const out = (
+			<>
+				{tk}
+				{unit === "%" ? "%" : " K"}
+			</>
+		);
+		return held ? <em>{out}</em> : out;
+	};
 	return (
 		<li>
 			<button
 				type="button"
-				class={`light${v.dim ? " dim" : ""}${open ? " open" : ""}`}
+				class={`light${v.dim ? " dim" : ""}${open ? " open" : ""}${pv ? " pv" : ""}`}
 				data-light={id}
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				onClick={() => openSheet({ kind: "light", id })}
 			>
-				<Swatch k={v.swatch} />
+				<Swatch k={swatch} b={glow} />
 				<span class="name">{id}</span>
 				<span class="line2">
 					<St kind={v.status} word={v.word} more={v.more} />
 				</span>
-				<span class="v b">{v.heldB ? <em>{v.b}</em> : v.b}</span>
-				<span class="v k">{v.heldK ? <em>{v.k}</em> : v.k}</span>
+				<span class="strip">
+					<LightStrip store={store} id={id} />
+				</span>
+				<span class="v b">{num(nb, v.b, v.heldB, "%", chgB)}</span>
+				<span class="v k">{num(nk, v.k, v.heldK, "K", chgK)}</span>
 				<span class="cal" title={v.cal || undefined}>
 					{v.cal ? <Icon k="cal" label={v.cal} /> : null}
 				</span>
@@ -300,6 +319,47 @@ function LightRow({ store, id }: { store: Store; id: string }) {
 		</li>
 	);
 }
+
+// Desktop: the hour axis, a Sun row and a second scrubber handle, lined up
+// with every light's strip.
+function AxisCard({ store }: { store: Store }) {
+	const house = store.house.value;
+	const day = store.day.value;
+	const { samples } = houseProfile(store);
+	if (!house || !day) return null;
+	return (
+		<div class="card axis-card" aria-hidden="true">
+			<div class="light axisrow">
+				<span />
+				<span class="name">
+					<Icon k="sun" />
+					<span>Sun</span>
+				</span>
+				<span class="line2" />
+				<span class="strip">
+					<span class="scrub-mini">
+						<Scrubber minute={house.minute} mini text={hhmm} />
+					</span>
+					<Axis labels="all" />
+					<DayStrip
+						bars={sunBars(
+							(m) => sunAt(day, m).elevation,
+							(m) => (samples ? curveAt(samples, m).kelvin : null),
+						)}
+						target={false}
+						now={house.minute}
+						preview={preview.value}
+						label="Sun elevation"
+					/>
+				</span>
+				<span class="v b">Bright</span>
+				<span class="v k">Colour</span>
+				<span class="cal" />
+			</div>
+		</div>
+	);
+}
+
 function RoomSub({
 	store,
 	id,
@@ -505,6 +565,7 @@ function Rooms({ store }: { store: Store }) {
 		);
 	return (
 		<>
+			<AxisCard store={store} />
 			{layout
 				.filter((r) => r.lights.length)
 				.map((r) => (
@@ -513,10 +574,10 @@ function Rooms({ store }: { store: Store }) {
 		</>
 	);
 }
-
 export function StatusPage({ store, inert }: { store: Store; inert: boolean }) {
 	return (
 		<main class="status" inert={inert}>
+			<PreviewBar />
 			<div class="side-now stack">
 				<Banners store={store} />
 				<NowCard store={store} />
