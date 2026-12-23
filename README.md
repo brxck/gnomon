@@ -116,10 +116,16 @@ Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
 
 The service writes changed holds and switches to `gnomon-state.json` in the
 working directory. Set `stateFile` to use a durable writable volume. Each
-snapshot replaces the last by rename. Invalid snapshots stop startup. A null
-expiry means an indefinite hold. Retained switches reconcile after restore.
-An initial retained light reading preserves the hold until an observed on-to-off
-transition or expiry.
+snapshot replaces the last by rename. Invalid snapshots stop startup. Holds expire
+after 12 hours by default (top-level `holdTtlMs` in milliseconds). Legacy null
+expiries get this limit on restore. OFF clears holds even on first observation,
+as does ON after more than 60 seconds offline. An unexplained change over two
+steps while on can hold an axis after its transition, report latency and 30 s
+grace. Directly bound changes during that interval can be indistinguishable
+from echoes. Explicit external sets take effect even during grace.
+
+The service resolves group members from Z2M bridge devices and groups. Once
+both inventories arrive, a missing or mismatched configured group stops the service.
 
 To enable recording, add this property to the config object.
 
@@ -149,7 +155,7 @@ Replay uses recorded observations and virtual time without connecting to MQTT.
 Keep IDs aligned with the header when changing profiles. Differences include
 line numbers and both decision lists. A difference or invariant violation
 returns exit status 1. The simulation checks cover automatic power-on against
-observed off state, new overrides without manual input and coordinator spacing.
+observed off state, holds inferred during send grace and coordinator spacing.
 Replay cannot predict physical responses to changed commands. The offline
 UTC charts flag reports rejected as stale or unavailable. Packets lost before
 reaching the service are unobservable.
