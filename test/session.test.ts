@@ -50,6 +50,8 @@ test("restart restores holds and switches before retained reconciliation", () =>
 		expect(state?.confirmed?.on).toBe(true);
 		expect(state?.overrides.brightnessPct).toEqual({
 			value: 50,
+			since: sample.header.at,
+			source: "external",
 			until: sample.header.at + 43200000,
 		});
 		expect(state?.sleep).toBe(true);

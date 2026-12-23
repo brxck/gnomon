@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 import { existsSync } from "node:fs";
 import { connect } from "mqtt";
-import { z } from "zod";
-import { config, offsetK } from "../core/config";
+import { config } from "../core/config";
 import { clock } from "./clock";
+import { serve } from "./http";
 import { offline } from "./offline";
 import {
 	type Header,
@@ -24,11 +24,12 @@ const settings = config.parse(
 const readClock = clock(settings);
 const at = Date.now();
 const initial = readClock(at);
-const client = connect(process.env.MQTT_URL ?? "mqtt://localhost", {
-	protocolVersion: 5,
-	queueQoSZero: false,
-	resubscribe: false,
-});
+const connectClient = () =>
+	connect(process.env.MQTT_URL ?? "mqtt://localhost", {
+		protocolVersion: 5,
+		queueQoSZero: false,
+		resubscribe: false,
+	});
 const path = settings.stateFile ?? "gnomon-state.json";
 const header: Header = {
 	version: 1,
@@ -68,16 +69,35 @@ function dispatch(input: Input) {
 		}
 	}
 	record?.(frame);
+	if (input.type !== "flush" || frame.decisions.length)
+		api.update(input, frame.decisions);
 }
 let ready = false;
+const token =
+	process.env.GNOMON_TOKEN ??
+	(process.env.GNOMON_TOKEN_FILE
+		? (await Bun.file(process.env.GNOMON_TOKEN_FILE).text()).trim()
+		: undefined);
+if (token === "") throw Error("Empty GNOMON_TOKEN");
+const api = await serve(service, dispatch, initial.minute, {
+	hostname: process.env.GNOMON_HOST,
+	hosts: process.env.GNOMON_ALLOWED_HOSTS?.toLowerCase()
+		.split(",")
+		.map((h) => h.trim()),
+	port: Number(process.env.PORT ?? 8080),
+	token,
+});
 let generation = 0;
+const client = connectClient();
 client.on("error", (e) => console.error(e.message));
 client.on("close", () => {
 	ready = false;
+	api.connection(false, false);
 	generation++;
 });
 client.on("connect", () => {
 	const connection = generation;
+	api.connection(true, false);
 	const current = service;
 	client.subscribe(
 		[
@@ -98,6 +118,7 @@ client.on("connect", () => {
 				current.announce();
 				dispatch({ type: "tick", ...readClock(Date.now()) });
 				ready = true;
+				api.connection(true, true);
 			}, 1000);
 		},
 	);
@@ -118,32 +139,3 @@ setInterval(() => {
 setInterval(() => {
 	if (ready) dispatch({ type: "tick", ...readClock(Date.now()) });
 }, 10000);
-const calibration = z.strictObject({ light: z.string(), cctOffsetK: offsetK });
-Bun.serve({
-	hostname: "127.0.0.1",
-	port: Number(process.env.PORT ?? 8080),
-	async fetch(req) {
-		const url = new URL(req.url);
-		if (req.method === "PUT" && url.pathname === "/calibration") {
-			if (
-				!["localhost", "127.0.0.1"].includes(url.hostname) ||
-				(req.headers.has("origin") && req.headers.get("origin") !== url.origin)
-			)
-				return new Response(null, { status: 403 });
-			if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
-				return new Response(null, { status: 415 });
-			const result = calibration.safeParse(await req.json().catch(() => null));
-			if (!result.success) return new Response(null, { status: 400 });
-			if (!service.states.has(result.data.light))
-				return new Response(null, { status: 404 });
-			dispatch({ type: "calibrate", ...result.data });
-			return Response.json(service.states.get(result.data.light));
-		}
-		if (req.method !== "GET") return new Response(null, { status: 405 });
-		return Response.json({
-			ready,
-			lights: Object.fromEntries(service?.states ?? []),
-			log: service?.log,
-		});
-	},
-});

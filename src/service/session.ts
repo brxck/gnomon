@@ -15,7 +15,12 @@ import type { Sun, Values } from "../curve";
 import { Controller } from "./controller";
 import { privacy } from "./privacy";
 
-const hold = z.object({ value: z.number(), until: z.number().nullable() });
+const hold = z.object({
+	value: z.number(),
+	since: z.number().optional(),
+	source: z.enum(["remote", "external", "ha", "report", "restored"]).optional(),
+	until: z.number().nullable(),
+});
 const snapshot = z.object({
 	version: z.literal(1).optional(),
 	offsets: z.record(z.string(), offsetK).optional(),
@@ -74,6 +79,8 @@ export function restore(c: Controller, saved: Snapshot) {
 			if (h && s.confirmed?.on !== false && !s.overrides[axis])
 				s.overrides[axis] = {
 					value: h.value,
+					since: h.since ?? started,
+					source: h.source ?? "restored",
 					until: Math.min(h.until ?? Infinity, started + s.holdTtlMs),
 				};
 		}
@@ -118,11 +125,13 @@ export type Header = {
 	saved: Snapshot;
 };
 export type Input =
-	| { type: "calibrate"; light: string; cctOffsetK: number }
+	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
+	| { type: "mode"; room?: string; mode: "following" | "paused" | "sleep" }
 	| { type: "mqtt"; topic: string; value: unknown; retained: boolean }
 	| { type: "tick"; minute: number; sun?: Sun }
 	| { type: "flush" };
 export type Decision = {
+	offsetK?: number;
 	id: string;
 	event: string;
 	reasons: string[];
@@ -162,9 +171,11 @@ export function session(
 			if (input.type === "mqtt")
 				c.receive(input.topic, input.value, input.retained);
 			else if (input.type === "tick") c.tick(input.minute, input.sun);
+			else if (input.type === "mode") c.mode(input.mode, input.room);
 			else if (input.type === "calibrate") {
 				if (c.states.has(input.light)) {
-					c.offsets.set(input.light, input.cctOffsetK);
+					if (input.reset) c.offsets.delete(input.light);
+					else c.offsets.set(input.light, input.cctOffsetK);
 					c.pass(input.light, input);
 				}
 			} else c.flush();

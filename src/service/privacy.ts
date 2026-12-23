@@ -53,6 +53,7 @@ export function privacy() {
 		frame(source: Frame) {
 			const f = structuredClone(source),
 				i = f.input;
+			if (i.type === "mode" && i.room) i.room = hash(i.room);
 			if (i.type === "calibrate") i.light = hash(i.light);
 			for (const d of f.decisions) d.id = hash(d.id);
 			if (i.type === "mqtt") {

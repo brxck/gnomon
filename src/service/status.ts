@@ -1,0 +1,204 @@
+import { z } from "zod";
+import { axes } from "../core";
+import { capabilities } from "../core/config";
+import { clamp, profile, target, values } from "../curve";
+import type { Controller } from "./controller";
+
+export const mode = z.enum(["following", "sleep", "paused"]);
+const n = z.number(),
+	str = z.string(),
+	bool = z.boolean();
+const sun = z.object({ sunrise: n, sunset: n });
+const point = values.partial().extend({ on: bool, mode: str.optional() });
+const light = z.object({
+	id: str,
+	room: str,
+	reported: point.nullable(),
+	lastReport: n.nullable(),
+	offlineAt: n.nullable(),
+	available: bool,
+	target: values,
+	desired: values,
+	caps: capabilities,
+	cctOffsetK: n,
+	cctOffsetKConfig: n,
+	saved: bool,
+	calibrationLimited: bool,
+	status: z.enum([
+		"following",
+		"held",
+		"staged",
+		"off",
+		"offline",
+		"waiting",
+		"sleep",
+		"paused",
+	]),
+	holds: z.array(
+		z.object({
+			axis: z.enum(axes),
+			value: n,
+			since: n.nullable(),
+			source: str,
+			until: n.nullable(),
+			release: str,
+		}),
+	),
+});
+const room = z.object({ id: str, profile: str, mode });
+const house = z.object({
+	mode,
+	minute: n,
+	sun,
+	curves: z.record(
+		str,
+		z.object({
+			point: values,
+			moments: sun.extend({ eveningDim: n, bedtime: n }),
+		}),
+	),
+});
+const log = z.object({
+	at: n,
+	id: str,
+	event: str,
+	reasons: z.array(str),
+	offsetK: n.optional(),
+});
+export const statusSchema = z.object({
+	now: n,
+	broker: z.object({ connected: bool, ready: bool }),
+	house,
+	profiles: z.record(str, profile),
+	rooms: z.record(str, room),
+	lights: z.record(str, light),
+	log: z.array(log),
+});
+export type Status = z.infer<typeof statusSchema>;
+export type Events = {
+	snapshot: Status;
+	light: Status["lights"][string];
+	room: Status["rooms"][string];
+	house: Status["house"];
+	broker: Status["broker"];
+	log: Status["log"][number];
+};
+
+export function snapshot(
+	c: Controller,
+	broker: Events["broker"],
+	minute: number,
+): Status {
+	const switches = c.switches;
+	function current(id?: string): z.infer<typeof mode> {
+		if (switches.get("pause") || (id && !switches.get(`adapt_${id}`)))
+			return "paused";
+		return switches.get("sleep") || (id && switches.get(`sleep_${id}`))
+			? "sleep"
+			: "following";
+	}
+	const curves: Status["house"]["curves"] = Object.fromEntries(
+		Object.entries(c.config.profiles).map(([id, p]) => {
+			const time = (key: "sunrise" | "sunset") =>
+				clamp(c.sun[key] + p[key].offset, p[key].earliest, p[key].latest);
+			return [
+				id,
+				{
+					point: target(p, minute, c.sun),
+					moments: {
+						sunrise: time("sunrise"),
+						sunset: time("sunset"),
+						eveningDim: p.bedtime - p.dimMinutes,
+						bedtime: p.bedtime,
+					},
+				},
+			];
+		}),
+	);
+	const rooms = Object.fromEntries(
+		Object.entries(c.config.rooms).map(([id, r]) => [
+			id,
+			{ id, profile: r.profile, mode: current(id) },
+		]),
+	);
+	const lights = Object.fromEntries(
+		Array.from(c.states, ([id, s]): [string, Events["light"]] => {
+			const config = c.config.lights[id];
+			if (!config) throw Error("Unknown light");
+			const holds = axes.flatMap((axis) => {
+				const h = s.overrides[axis];
+				return h
+					? [
+							{
+								axis,
+								value: h.value,
+								since: h.since ?? null,
+								source: h.source ?? "unknown",
+								until: Number.isFinite(h.until) ? h.until : null,
+								release: "off or expiry",
+							},
+						]
+					: [];
+			});
+			const raw = target(s.profile, s.minute, s.sun, s.sleep, {
+				brightnessPct: s.overrides.brightnessPct?.value,
+			});
+			const [low, high] = s.caps.kelvin;
+			const reciprocal =
+				1 / raw.kelvin + (1 / (2700 + s.cctOffsetK) - 1 / 2700);
+			const mode = current(config.room);
+			return [
+				id,
+				{
+					id,
+					room: config.room,
+					holds,
+					reported: s.confirmed ?? null,
+					lastReport: Number.isFinite(s.lastReport) ? s.lastReport : null,
+					offlineAt: s.offlineAt ?? null,
+					available: s.available,
+					target: raw,
+					desired: s.desired,
+					caps: s.caps,
+					cctOffsetK: s.cctOffsetK,
+					cctOffsetKConfig: config.cctOffsetK ?? 0,
+					saved: c.offsets.has(id),
+					calibrationLimited:
+						!s.overrides.kelvin &&
+						(reciprocal < 1 / high || reciprocal > 1 / low),
+					status: !s.available
+						? "offline"
+						: !s.confirmed || s.stopping
+							? "waiting"
+							: !s.confirmed.on
+								? s.caps.execute_if_off && s.commanded?.asked.stage
+									? "staged"
+									: "off"
+								: mode === "paused"
+									? mode
+									: holds.length
+										? "held"
+										: mode,
+				},
+			];
+		}),
+	);
+	return {
+		now: c.now(),
+		broker,
+		profiles: c.config.profiles,
+		house: { minute, sun: c.sun, curves, mode: current() },
+		rooms,
+		lights,
+		log: c.log
+			.filter((e) => e.event !== "tick")
+			.slice(-50)
+			.map(({ at, id, event, reasons, offsetK }) => ({
+				at,
+				id,
+				event,
+				reasons,
+				offsetK,
+			})),
+	};
+}

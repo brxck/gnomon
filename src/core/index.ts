@@ -50,7 +50,17 @@ export type State = {
 	claims: Partial<
 		Record<Axis, { asked: number; confirmed?: number; until: number }>
 	>;
-	overrides: Partial<Record<Axis, { value: number; until: number }>>;
+	overrides: Partial<
+		Record<
+			Axis,
+			{
+				value: number;
+				since?: number;
+				source?: "report" | "remote" | "external" | "ha" | "restored";
+				until: number;
+			}
+		>
+	>;
 	stopping: boolean;
 	stopUntil?: number;
 	offlineAt?: number;
@@ -187,6 +197,8 @@ export function reduce(previous: State, e: Event, now: number) {
 					) {
 						s.overrides[a] = {
 							value: next ?? prior ?? s.desired[a],
+							since: now,
+							source: "report",
 							until: now + s.holdTtlMs,
 						};
 						reasons.push(`${a} inferred`);
@@ -206,6 +218,8 @@ export function reduce(previous: State, e: Event, now: number) {
 				s.stopping = !e.power;
 				s.stopUntil = now + (e.transition ?? 0) + c.reportLatencyMs + graceMs;
 			}
+			if (e.type === "remote")
+				user = { ...e.set, power: e.power, user: true, transition: 0 };
 			for (const a of axes) {
 				const value =
 					e.set[a] ??
@@ -213,10 +227,13 @@ export function reduce(previous: State, e: Event, now: number) {
 						? (s.confirmed?.[a] ?? s.desired[a])
 						: undefined);
 				if (value !== undefined)
-					s.overrides[a] = { value, until: now + (e.ttl ?? s.holdTtlMs) };
+					s.overrides[a] = {
+						value,
+						since: now,
+						source: e.type,
+						until: now + (e.ttl ?? s.holdTtlMs),
+					};
 			}
-			if (e.type === "remote")
-				user = { ...e.set, power: e.power, user: true, transition: 0 };
 			break;
 		}
 	}
