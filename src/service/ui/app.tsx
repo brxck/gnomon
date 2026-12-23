@@ -1,23 +1,11 @@
 // App shell: header with the live dot and tabs, hash routing, mounting.
 import { effect, signal } from "@preact/signals";
 import { render } from "preact";
+import { type Calibrator, createCalibrator } from "./calibrate";
+import { route, routes, sheet } from "./route";
+import { Sheets } from "./sheet";
 import { StatusPage } from "./status";
 import { connect, createStore, type Store } from "./store";
-
-const routes = [
-	["status", "Status"],
-	["timeline", "Timeline"],
-	["curve", "Curve"],
-] as const;
-type Route = (typeof routes)[number][0];
-const read = (): Route => {
-	const r = location.hash.replace(/^#\/?/, "");
-	return routes.some(([k]) => k === r) ? (r as Route) : "status";
-};
-const route = signal<Route>(read());
-addEventListener("hashchange", () => {
-	route.value = read();
-});
 
 function Mark() {
 	return (
@@ -45,6 +33,12 @@ function Mark() {
 		</svg>
 	);
 }
+// On a narrow phone the bar has room for one short word beside the tabs.
+const narrowQuery = matchMedia("(max-width: 420px)");
+const narrow = signal(narrowQuery.matches);
+narrowQuery.addEventListener("change", (e) => {
+	narrow.value = e.matches;
+});
 function Conn({ store }: { store: Store }) {
 	const link = store.link.value;
 	const broker = store.broker.value;
@@ -53,7 +47,9 @@ function Conn({ store }: { store: Store }) {
 		link === "connecting"
 			? "Connecting…"
 			: link === "down" || !broker.connected
-				? "Reconnecting…"
+				? narrow.value
+					? "Offline"
+					: "Reconnecting…"
 				: broker.ready
 					? "Live"
 					: "Starting…";
@@ -74,11 +70,13 @@ function Placeholder({ title }: { title: string }) {
 		</main>
 	);
 }
-function App({ store }: { store: Store }) {
+function App({ store, cal }: { store: Store; cal: Calibrator }) {
 	const current = route.value;
+	// While a sheet is open, the page behind it is inert.
+	const modal = current === "status" && sheet.value !== null;
 	return (
 		<>
-			<header class="bar">
+			<header class="bar" inert={modal}>
 				<a class="brand" href="#/status">
 					<Mark />
 					Gnomon
@@ -97,10 +95,11 @@ function App({ store }: { store: Store }) {
 				</nav>
 			</header>
 			{current === "status" ? (
-				<StatusPage store={store} />
+				<StatusPage store={store} inert={modal} />
 			) : (
 				<Placeholder title={current === "timeline" ? "Timeline" : "Curve"} />
 			)}
+			<Sheets store={store} cal={cal} />
 		</>
 	);
 }
@@ -110,7 +109,7 @@ const unmark = effect(() => {
 	document.documentElement.classList.toggle("offline", live.offline.value);
 });
 const close = connect(live);
-render(<App store={live} />, document.body);
+render(<App store={live} cal={createCalibrator(live)} />, document.body);
 // Under `bun run dev`, swap edited modules in place. The bundle for the
 // service drops this block.
 if (import.meta.hot) {

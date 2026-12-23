@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { axes } from "../core";
+import { axes, type State } from "../core";
 import { capabilities } from "../core/config";
 import { clamp, profile, target, values } from "../curve";
 import type { Controller } from "./controller";
@@ -18,6 +18,7 @@ const point = values.partial().extend({ on: bool, mode: str.optional() });
 const light = z.object({
 	id: str,
 	room: str,
+	model: str.nullable(),
 	reported: point.nullable(),
 	lastReport: n.nullable(),
 	offlineAt: n.nullable(),
@@ -45,14 +46,18 @@ const light = z.object({
 			value: n,
 			since: n.nullable(),
 			source: str,
+			// The remote or switch's config id, when known.
+			by: str.nullable(),
 			until: n.nullable(),
 			release: str,
 		}),
 	),
 });
-const room = z.object({ id: str, profile: str, mode });
+// since: when the mode last changed, or null if it hasn't since start-up.
+const room = z.object({ id: str, profile: str, mode, since: n.nullable() });
 const house = z.object({
 	mode,
+	since: n.nullable(),
 	minute: n,
 	sun,
 	curves: z.record(
@@ -128,19 +133,43 @@ export function entry(d: Decision): Events["log"] | undefined {
 		},
 	};
 }
+function holdsOf(s: State): Events["light"]["holds"] {
+	return axes.flatMap((axis) => {
+		const h = s.overrides[axis];
+		return h
+			? [
+					{
+						axis,
+						value: h.value,
+						since: h.since ?? null,
+						source: h.source ?? "unknown",
+						by: h.by ?? null,
+						until: Number.isFinite(h.until) ? h.until : null,
+						release: "off or expiry",
+					},
+				]
+			: [];
+	});
+}
+function statusOf(
+	s: State,
+	roomMode: z.infer<typeof mode>,
+	held: boolean,
+): Events["light"]["status"] {
+	if (!s.available) return "offline";
+	if (!s.confirmed || s.stopping) return "waiting";
+	if (!s.confirmed.on)
+		return s.caps.execute_if_off && s.commanded?.asked.stage ? "staged" : "off";
+	if (roomMode === "paused") return roomMode;
+	return held ? "held" : roomMode;
+}
 export function snapshot(
 	c: Controller,
 	broker: Events["broker"],
 	minute: number,
 ): Status {
-	const switches = c.switches;
-	function current(id?: string): z.infer<typeof mode> {
-		if (switches.get("pause") || (id && !switches.get(`adapt_${id}`)))
-			return "paused";
-		return switches.get("sleep") || (id && switches.get(`sleep_${id}`))
-			? "sleep"
-			: "following";
-	}
+	const current = (id?: string) => c.modeOf(id);
+	const since = (id = "") => c.modes.get(id)?.since ?? null;
 	const curves: Status["house"]["curves"] = Object.fromEntries(
 		Object.entries(c.config.profiles).map(([id, p]) => {
 			const time = (key: "sunrise" | "sunset") =>
@@ -162,28 +191,14 @@ export function snapshot(
 	const rooms = Object.fromEntries(
 		Object.entries(c.config.rooms).map(([id, r]) => [
 			id,
-			{ id, profile: r.profile, mode: current(id) },
+			{ id, profile: r.profile, mode: current(id), since: since(id) },
 		]),
 	);
 	const lights = Object.fromEntries(
 		Array.from(c.states, ([id, s]): [string, Events["light"]] => {
 			const config = c.config.lights[id];
 			if (!config) throw Error("Unknown light");
-			const holds = axes.flatMap((axis) => {
-				const h = s.overrides[axis];
-				return h
-					? [
-							{
-								axis,
-								value: h.value,
-								since: h.since ?? null,
-								source: h.source ?? "unknown",
-								until: Number.isFinite(h.until) ? h.until : null,
-								release: "off or expiry",
-							},
-						]
-					: [];
-			});
+			const holds = holdsOf(s);
 			const brightness = s.overrides.brightnessPct;
 			const raw = target(
 				s.profile,
@@ -192,21 +207,24 @@ export function snapshot(
 				s.sleep,
 				brightness ? { brightnessPct: brightness.value } : {},
 			);
+			// The Curve column: brightness without the hold, and the colour
+			// for that brightness before calibration.
+			const plain = target(s.profile, s.minute, s.sun, s.sleep);
 			const [low, high] = s.caps.kelvin;
 			const reciprocal =
 				1 / raw.kelvin + (1 / (2700 + s.cctOffsetK) - 1 / 2700);
-			const roomMode = current(config.room);
 			return [
 				id,
 				{
 					id,
 					room: config.room,
+					model: c.models.get(id) ?? null,
 					holds,
 					reported: s.confirmed ?? null,
 					lastReport: Number.isFinite(s.lastReport) ? s.lastReport : null,
 					offlineAt: s.offlineAt ?? null,
 					available: s.available,
-					target: raw,
+					target: { brightnessPct: plain.brightnessPct, kelvin: raw.kelvin },
 					desired: s.desired,
 					caps: s.caps,
 					cctOffsetK: s.cctOffsetK,
@@ -215,19 +233,7 @@ export function snapshot(
 					calibrationLimited:
 						!s.overrides.kelvin &&
 						(reciprocal < 1 / high || reciprocal > 1 / low),
-					status: !s.available
-						? "offline"
-						: !s.confirmed || s.stopping
-							? "waiting"
-							: !s.confirmed.on
-								? s.caps.execute_if_off && s.commanded?.asked.stage
-									? "staged"
-									: "off"
-								: roomMode === "paused"
-									? roomMode
-									: holds.length
-										? "held"
-										: roomMode,
+					status: statusOf(s, current(config.room), holds.length > 0),
 				},
 			];
 		}),
@@ -236,7 +242,7 @@ export function snapshot(
 		now: c.now(),
 		broker,
 		profiles: c.config.profiles,
-		house: { minute, sun: c.sun, curves, mode: current() },
+		house: { minute, sun: c.sun, curves, mode: current(), since: since() },
 		rooms,
 		lights,
 		log: c.log.flatMap((d) => entry(d) ?? []).slice(-50),

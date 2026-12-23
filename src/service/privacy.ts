@@ -47,6 +47,11 @@ export function privacy() {
 				}
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
 			h.saved.lights = keys(h.saved.lights);
+			for (const l of Object.values(h.saved.lights))
+				for (const hold of [l.brightnessPct, l.kelvin])
+					if (hold?.by) hold.by = hash(hold.by);
+			if (h.saved.modes)
+				h.saved.modes = keys(h.saved.modes, (k) => (k ? hash(k) : k));
 			h.saved.switches = keys(h.saved.switches, toggle);
 			return h;
 		},

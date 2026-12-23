@@ -23,11 +23,10 @@ import {
 	sleepTarget,
 	span,
 } from "./format";
-import { Banner, Icon, ModeControl, St, Swatch } from "./parts";
+import { Banner, Icon, ModeControl, openMenu, St, Swatch } from "./parts";
+import { openSheet, sheet } from "./route";
 import type { Store } from "./store";
 
-// The selected light. Its sheet arrives later; the row shows the selection.
-export const selected = signal<string | null>(null);
 const failure = signal<string | null>(null);
 
 async function pick(store: Store, mode: Mode, room?: string) {
@@ -271,7 +270,10 @@ function NowCard({ store }: { store: Store }) {
 
 function LightRow({ store, id }: { store: Store; id: string }) {
 	const light = store.lights.get(id);
-	const open = useComputed(() => selected.value === id).value;
+	const open = useComputed(() => {
+		const s = sheet.value;
+		return s?.kind === "light" && s.id === id;
+	}).value;
 	if (!light) return null;
 	const v = row(light.value, store.offset.value);
 	return (
@@ -280,10 +282,9 @@ function LightRow({ store, id }: { store: Store; id: string }) {
 				type="button"
 				class={`light${v.dim ? " dim" : ""}${open ? " open" : ""}`}
 				data-light={id}
-				aria-pressed={open}
-				onClick={() => {
-					selected.value = open ? null : id;
-				}}
+				aria-haspopup="dialog"
+				aria-expanded={open}
+				onClick={() => openSheet({ kind: "light", id })}
 			>
 				<Swatch k={v.swatch} />
 				<span class="name">{id}</span>
@@ -311,7 +312,7 @@ function RoomSub({
 	const room = store.rooms.get(id)?.value;
 	if (!room) return null;
 	const ls = lights.flatMap((l) => store.lights.get(l)?.value ?? []);
-	return <p class="room-sub">{roomSummary(room, ls)}</p>;
+	return <p class="room-sub">{roomSummary(room, ls, store.offset.value)}</p>;
 }
 function RoomCard({
 	store,
@@ -356,8 +357,10 @@ function RoomCard({
 								<button
 									type="button"
 									role="menuitem"
-									disabled
-									aria-disabled="true"
+									onClick={() => {
+										openMenu.value = null;
+										openSheet({ kind: "match", room: id });
+									}}
 								>
 									<Icon k="tune" />
 									<span class="mi">
@@ -412,13 +415,11 @@ function Recent({ store }: { store: Store }) {
 }
 
 function Banners({ store }: { store: Store }) {
-	const house = store.house.value;
 	const lost = store.lost.value;
 	const offset = store.offset.value;
 	const link = store.link.value;
 	const broker = store.broker.value;
 	const loaded = store.loaded.value;
-	const profiles = store.profiles.value;
 	const out = [];
 	if (loaded && link === "down")
 		out.push(
@@ -447,11 +448,27 @@ function Banners({ store }: { store: Store }) {
 				{failure.value}
 			</Banner>,
 		);
+	return (
+		<>
+			{out}
+			<SleepBanners store={store} />
+		</>
+	);
+}
+
+// Sleep is shown once for the house, else once per sleeping room.
+function SleepBanners({ store }: { store: Store }) {
+	const house = store.house.value;
+	const offset = store.offset.value;
+	const profiles = store.profiles.value;
+	const out = [];
 	if (house?.mode === "sleep") {
 		const id = Object.keys(profiles)[0];
 		out.push(
 			<Banner key="sleep" kind="sleep" icon="sleep">
-				<b>Sleep everywhere.</b> Every room uses the sleep target
+				<b>Sleep everywhere</b>
+				{house.since != null ? ` since ${clockTime(house.since, offset)}` : ""}.
+				Every room uses the sleep target
 				{id ? `, ${sleepTarget(profiles[id])}` : ""}.
 			</Banner>,
 		);
@@ -461,9 +478,12 @@ function Banners({ store }: { store: Store }) {
 			if (room?.mode === "sleep")
 				out.push(
 					<Banner key={`sleep-${r.id}`} kind="sleep" icon="sleep">
-						<b>{roomName(r.id)} is in sleep mode.</b> Its lights use the sleep
-						target, {sleepTarget(profiles[room.profile])}, until sleep is
-						switched off.
+						<b>{roomName(r.id)} is in sleep mode</b>
+						{room.since != null
+							? ` since ${clockTime(room.since, offset)}`
+							: ""}
+						. Its lights use the sleep target,{" "}
+						{sleepTarget(profiles[room.profile])}, until sleep is switched off.
 					</Banner>,
 				);
 		}
@@ -494,9 +514,9 @@ function Rooms({ store }: { store: Store }) {
 	);
 }
 
-export function StatusPage({ store }: { store: Store }) {
+export function StatusPage({ store, inert }: { store: Store; inert: boolean }) {
 	return (
-		<main class="status">
+		<main class="status" inert={inert}>
 			<div class="side-now stack">
 				<Banners store={store} />
 				<NowCard store={store} />

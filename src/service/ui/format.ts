@@ -48,6 +48,10 @@ export function offsetMinutes(now: number, minute: number) {
 	const diff = ((((minute - utc) % 1440) + 2160) % 1440) - 720;
 	return Math.round(diff / 15) * 15;
 }
+export const clockSeconds = (at: number, offset: number) => {
+	const s = Math.floor(at / 1000) + offset * 60;
+	return `${clockTime(at, offset)}:${String(((s % 60) + 60) % 60).padStart(2, "0")}`;
+};
 export const localMinute = (at: number, offset: number) =>
 	(((Math.floor(at / 60000) + offset) % 1440) + 1440) % 1440;
 export const clockTime = (at: number, offset: number) =>
@@ -80,8 +84,15 @@ export function phase(m: Moments, t: number) {
 	return "Night";
 }
 
+// A config id as words: "living_room_remote" or "livingRoomRemote" reads
+// "Living room remote".
 export const roomName = (id: string) => {
-	const words = id.replace(/[_-]+/g, " ").trim();
+	const words = id
+		.replace(/([a-z\d])([A-Z])/g, "$1 $2")
+		.replace(/[_-]+/g, " ")
+		.replace(/\s+/g, " ")
+		.trim()
+		.toLowerCase();
 	return words.charAt(0).toUpperCase() + words.slice(1);
 };
 export const hasColour = (l: Light) =>
@@ -94,6 +105,10 @@ const sourceWord: Record<string, string> = {
 	report: "changed at the light",
 	restored: "restored",
 };
+// Who set a hold: the remote or switch's config name where Gnomon knows it,
+// otherwise the kind of change.
+export const holdSource = (h: Pick<Light["holds"][number], "by" | "source">) =>
+	h.by ? roomName(h.by) : (sourceWord[h.source] ?? h.source);
 const words: Record<Light["status"], string> = {
 	following: "Following",
 	held: "Held",
@@ -153,7 +168,7 @@ export function row(l: Light, offset: number): Row {
 			out.more = [
 				l.holds.map((x) => axisWord[x.axis]).join(" + "),
 				h?.since != null ? clockTime(h.since, offset) : "",
-				h ? (sourceWord[h.source] ?? h.source) : "",
+				h ? holdSource(h) : "",
 			]
 				.filter(Boolean)
 				.join(" · ");
@@ -190,7 +205,15 @@ export function row(l: Light, offset: number): Row {
 	return out;
 }
 
-export function roomSummary(room: Room, lights: Light[]) {
+// "sleep since 22:30", or just the mode when the time isn't known.
+export function modeSince(
+	m: { mode: Mode; since: number | null },
+	offset: number,
+) {
+	const word = m.mode === "sleep" ? "sleep" : "paused";
+	return m.since == null ? word : `${word} since ${clockTime(m.since, offset)}`;
+}
+export function roomSummary(room: Room, lights: Light[], offset = 0) {
 	const on = lights.filter((l) => l.available && l.reported?.on).length;
 	const held = lights.filter((l) => l.status === "held").length;
 	const out = lights.filter((l) => l.status === "offline").length;
@@ -199,8 +222,7 @@ export function roomSummary(room: Room, lights: Light[]) {
 		`${on} on`,
 		held ? `${held} held` : "",
 		out ? `${out} offline` : "",
-		room.mode === "sleep" ? "sleep mode" : "",
-		room.mode === "paused" ? "paused" : "",
+		room.mode === "following" ? "" : modeSince(room, offset),
 	]
 		.filter(Boolean)
 		.join(" · ");
@@ -353,4 +375,38 @@ export function recent(
 		.slice(-limit)
 		.reverse()
 		.map(({ key, at, icon, text, why }) => ({ key, at, icon, text, why }));
+}
+
+// Calibration, as in src/core: cctOffsetK is defined at 2,700 K and applied
+// as the same mired shift along the curve, then limited to the bulb's range.
+export const REF_K = 2700;
+const shift = (offsetK: number) => 1e6 / (REF_K + offsetK) - 1e6 / REF_K;
+export const shifted = (k: number, offsetK: number) =>
+	1e6 / (1e6 / k + shift(offsetK));
+export function calibrated(
+	k: number,
+	offsetK: number,
+	[low, high]: readonly [number, number],
+) {
+	return 1e6 / clamp(1e6 / shifted(k, offsetK), 1e6 / high, 1e6 / low);
+}
+export const offsetWord = (o: number) =>
+	o === 0 ? "Not calibrated" : o < 0 ? "Runs cool" : "Runs warm";
+// When the bulb's range cuts the correction short: which end, what it gets
+// and the curve target where the full correction returns.
+export function calibrationLimit(
+	k: number,
+	offsetK: number,
+	range: readonly [number, number],
+) {
+	const want = shifted(k, offsetK);
+	const gets = calibrated(k, offsetK, range);
+	if (Math.abs(1e6 / want - 1e6 / gets) < 0.5) return null;
+	const warm = want < gets;
+	const edge = warm ? range[0] : range[1];
+	return {
+		end: warm ? ("warmest" as const) : ("coolest" as const),
+		gets,
+		returns: 1e6 / (1e6 / edge - shift(offsetK)),
+	};
 }

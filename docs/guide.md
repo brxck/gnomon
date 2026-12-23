@@ -94,7 +94,11 @@ Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
 
 Open `http://127.0.0.1:8080/` for the live status page: the curve now and
 what's coming up, a card per room with its mode and lights, and recent
-events. It updates over the event stream below, and a banner shows when
+events. Tap a light for its sheet: curve and light values, any hold and
+who set it, and colour calibration with Warmer and Cooler steps. A room's
+mode menu has Match colours…, which lists the room's lights side by side
+with their offsets. Sheets have their own links, `#/status/light/Lamp` and
+`#/status/match/zone`. It updates over the event stream below, and a banner shows when
 the stream or the MQTT broker is down. Changing a mode needs the token if
 one is set; the page asks for it after the first refused write and keeps it
 in the browser.
@@ -110,6 +114,11 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
 - `GET /api/status` returns the snapshot (also `/` with `Accept: application/json`).
   See `Status` and `Events` in `src/service/status.ts`. Times are epoch ms,
   curve times are local minutes from midnight. Decisions also go to stdout.
+  Room and house modes carry `since`, when the mode last changed (null if
+  it hasn't since the state file began recording it). Holds carry `by`,
+  the remote's config id when a mapped remote set them. Lights carry the
+  bridge `model`, and `target` is the curve value before calibration and
+  brightness holds.
 - `GET /api/events` streams a snapshot followed by replacement light and room
   records keyed by id, house and broker updates, and individual log entries.
   Disable proxy buffering. Reconnecting gets a fresh snapshot.
@@ -123,7 +132,8 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
 `bun run dev` runs the real controller and the status page against the
 simulated house in real time, with no broker. The page hot-reloads as you
 edit `src/service/ui/`. `PORT` sets the port (8080) and `DEV_TIME=21:15`
-shifts the clock to that local time. Send the process `SIGUSR1` to drop or
+shifts the clock to that local time. Two simulated remotes set holds a
+few seconds after start. Send the process `SIGUSR1` to drop or
 restore the broker connection and `SIGUSR2` to take the kitchen lights
 offline or back.
 

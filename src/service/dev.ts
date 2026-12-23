@@ -19,7 +19,7 @@ const lights: [string, string, Partial<Model>, boolean, number?][] = [
 	["Counter strip", "kitchen", { colourModes: ["brightness"] }, true],
 	["Desk lamp", "study", white, true],
 	["Bedroom ceiling", "bedroom", { execute_if_off: true }, false],
-	["Bedside lamp", "bedroom", { kelvin: [2200, 4000] }, false, -100],
+	["Bedside lamp", "bedroom", { kelvin: [2200, 4000] }, true, -100],
 ];
 const configured: Record<string, unknown> = {};
 for (const [id, room, model, , offset] of lights) {
@@ -53,7 +53,17 @@ const settings = config.parse({
 	},
 	lights: configured,
 	groups: {},
-	remotes: {},
+	remotes: {
+		living_room_remote: {
+			brightness_up_click: {
+				light: "Ceiling light",
+				set: { brightnessPct: 70 },
+			},
+		},
+		desk_switch: {
+			on: { light: "Desk lamp", set: { brightnessPct: 40 } },
+		},
+	},
 });
 
 // DEV_TIME=HH:MM shifts the whole service clock to that local time.
@@ -123,11 +133,13 @@ setTimeout(() => {
 	api.connection(true, true);
 }, 1000);
 
-// A couple of manual changes, so the page shows holds.
-const set = (id: string, value: object) =>
-	house.at(now(), () => house.mqtt.publish(`zigbee2mqtt/${id}/set`, value));
-setTimeout(() => set("Desk lamp", { brightness: 102 }), 3000);
-setTimeout(() => set("Ceiling light", { brightness: 178 }), 4000);
+// A couple of button presses, so the page shows holds and their sources.
+const press = (remote: string, action: string) =>
+	house.at(now(), () =>
+		house.mqtt.publish(`zigbee2mqtt/${remote}`, { action }),
+	);
+setTimeout(() => press("desk_switch", "on"), 3000);
+setTimeout(() => press("living_room_remote", "brightness_up_click"), 4000);
 
 process.on("SIGUSR1", () => {
 	connected = !connected;

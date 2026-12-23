@@ -33,6 +33,8 @@ export type Event =
 			ttl?: number;
 			transition?: number;
 			hold?: Axis[];
+			// The remote or switch's config id, when known.
+			by?: string | undefined;
 	  }
 	| { type: "sent"; command: Command };
 export type State = {
@@ -57,6 +59,7 @@ export type State = {
 				value: number;
 				since?: number;
 				source?: "report" | "remote" | "external" | "ha" | "restored";
+				by?: string | undefined;
 				until: number;
 			}
 		>
@@ -231,6 +234,7 @@ export function reduce(previous: State, e: Event, now: number) {
 						value,
 						since: now,
 						source: e.type,
+						by: e.by,
 						until: now + (e.ttl ?? s.holdTtlMs),
 					};
 			}

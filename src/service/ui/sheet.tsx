@@ -1,0 +1,719 @@
+// The light sheet and the Match colours sheet. A bottom sheet on a phone
+// and a side panel on desktop, both from gnomon.css.
+import type { Signal } from "@preact/signals";
+import { type ComponentChildren, Fragment } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { Calibrator } from "./calibrate";
+import { lastSent } from "./calibrate";
+import {
+	calibrated,
+	calibrationLimit,
+	clockSeconds,
+	clockTime,
+	fmtK,
+	hasColour,
+	holdSource,
+	K,
+	kelvinRGB,
+	type Light,
+	offsetWord,
+	pct,
+	REF_K,
+	roomName,
+	row,
+	signed,
+	span,
+} from "./format";
+import { Icon, St, Swatch } from "./parts";
+import { closeSheet, route, sheet } from "./route";
+import type { Store } from "./store";
+
+const RANGE = 1000;
+const STEP = 25;
+const FOCUSABLE =
+	'a[href],button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+// The dialog shell: focus moves in and is trapped, Escape and a downward
+// swipe close it, and focus goes back to where it came from.
+function Dialog(p: {
+	onClose: () => void;
+	fallback: () => HTMLElement | null;
+	children: ComponentChildren;
+}) {
+	const ref = useRef<HTMLElement>(null);
+	const [opener] = useState(() =>
+		document.activeElement instanceof HTMLElement
+			? document.activeElement
+			: null,
+	);
+	const drag = useRef<{ y: number; dy: number } | null>(null);
+	const scrim = useRef<HTMLDivElement>(null);
+	const close = useRef(p.onClose);
+	close.current = p.onClose;
+	// Tapping outside closes; keyboard users have Escape and the button.
+	// Touch listeners are added directly, as passive ones.
+	useEffect(() => {
+		const el = scrim.current;
+		const sheetEl = ref.current;
+		const onClick = () => close.current();
+		el?.addEventListener("click", onClick);
+		const passive = { passive: true };
+		sheetEl?.addEventListener("touchstart", touchStart, passive);
+		sheetEl?.addEventListener("touchmove", touchMove, passive);
+		sheetEl?.addEventListener("touchend", touchEnd, passive);
+		sheetEl?.addEventListener("touchcancel", touchEnd, passive);
+		return () => {
+			el?.removeEventListener("click", onClick);
+			sheetEl?.removeEventListener("touchstart", touchStart);
+			sheetEl?.removeEventListener("touchmove", touchMove);
+			sheetEl?.removeEventListener("touchend", touchEnd);
+			sheetEl?.removeEventListener("touchcancel", touchEnd);
+		};
+	}, []);
+	useEffect(() => {
+		ref.current
+			?.querySelector<HTMLElement>(".sheet-head .icon-btn")
+			?.focus({ preventScroll: true });
+		const overflow = document.body.style.overflow;
+		document.body.style.overflow = "hidden";
+		return () => {
+			document.body.style.overflow = overflow;
+			// The opener may be gone or hidden (a closed menu's item).
+			opener?.focus({ preventScroll: true });
+			if (!opener || document.activeElement !== opener)
+				p.fallback()?.focus({ preventScroll: true });
+		};
+	}, []);
+	function keydown(e: KeyboardEvent) {
+		if (e.key === "Escape") {
+			e.stopPropagation();
+			p.onClose();
+			return;
+		}
+		const el = ref.current;
+		if (e.key !== "Tab" || !el) return;
+		const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)];
+		const first = items[0];
+		const last = items.at(-1);
+		if (!first || !last) return;
+		if (e.shiftKey && document.activeElement === first) {
+			e.preventDefault();
+			last.focus();
+		} else if (!e.shiftKey && document.activeElement === last) {
+			e.preventDefault();
+			first.focus();
+		}
+	}
+	// Swipe down from the top of the bottom sheet to close it. Not on the
+	// slider, and not on desktop, where it's a side panel.
+	function touchStart(e: TouchEvent) {
+		const el = ref.current;
+		const t = e.touches[0];
+		if (
+			!el ||
+			!t ||
+			el.scrollTop > 0 ||
+			!matchMedia("(max-width: 899px)").matches ||
+			(e.target instanceof Element && e.target.closest("input"))
+		)
+			return;
+		drag.current = { y: t.clientY, dy: 0 };
+	}
+	function touchMove(e: TouchEvent) {
+		const d = drag.current;
+		const t = e.touches[0];
+		const el = ref.current;
+		if (!d || !t || !el) return;
+		d.dy = Math.max(0, t.clientY - d.y);
+		el.style.transform = d.dy ? `translateY(${d.dy}px)` : "";
+	}
+	function touchEnd() {
+		const d = drag.current;
+		drag.current = null;
+		if (!d) return;
+		if (d.dy > 90) close.current();
+		else if (ref.current) ref.current.style.transform = "";
+	}
+	return (
+		<>
+			<div class="scrim" ref={scrim} />
+			<aside
+				ref={ref}
+				class="sheet"
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="sheet-h"
+				onKeyDown={keydown}
+			>
+				{p.children}
+			</aside>
+		</>
+	);
+}
+
+function Head(p: {
+	icon: ComponentChildren;
+	title: string;
+	sub: string;
+	onClose: () => void;
+}) {
+	return (
+		<div class="sheet-head">
+			{p.icon}
+			<div>
+				<h2 id="sheet-h">{p.title}</h2>
+				<p class="faint">{p.sub}</p>
+			</div>
+			<button
+				type="button"
+				class="icon-btn"
+				aria-label="Close"
+				onClick={p.onClose}
+			>
+				<Icon k="close" />
+			</button>
+		</div>
+	);
+}
+
+const axisName = { brightnessPct: "Brightness", kelvin: "Colour" } as const;
+const kind = (l: Light) =>
+	!hasColour(l)
+		? "Brightness only"
+		: l.caps.colourModes.some((m) => m === "xy" || m === "hs")
+			? "Colour bulb"
+			: "Colour temperature bulb";
+// Close enough that the light has taken the value: within a few mireds.
+const landed = (a: number | undefined, b: number) =>
+	a !== undefined && Math.abs(1e6 / a - 1e6 / b) <= 3;
+
+function LiveLine(p: {
+	l: Light;
+	cal: Calibrator;
+	gets: number;
+	held: number | undefined;
+}) {
+	const c = p.cal.cal(p.l.id).value;
+	const [, redraw] = useState(0);
+	const confirmed =
+		p.l.cctOffsetK === c.last &&
+		landed(p.l.reported?.kelvin, p.l.desired.kelvin);
+	const waiting = c.phase === "sent" && !confirmed && p.l.reported?.on;
+	// Stop showing "Sending" if the light never reports.
+	useEffect(() => {
+		if (!waiting) return;
+		const t = setTimeout(
+			() => redraw((n) => n + 1),
+			10500 - (Date.now() - c.at),
+		);
+		return () => clearTimeout(t);
+	}, [waiting, c.at]);
+	let body: ComponentChildren = null;
+	if (p.held !== undefined)
+		body = (
+			<>
+				<Icon k="hold" />
+				<span>
+					Colour is held at {K(p.held)}, so you won’t see a change until the
+					hold ends
+				</span>
+			</>
+		);
+	else if (c.phase === "error")
+		body = (
+			<>
+				<Icon k="bad" />
+				<span>
+					Couldn’t save{" "}
+					{c.failed === "reset" ? "the reset" : signed(c.failed ?? 0)} (
+					{c.error}).{" "}
+					<button
+						type="button"
+						class="btn quiet inline"
+						onClick={() => p.cal.retry(p.l.id)}
+					>
+						Retry
+					</button>
+				</span>
+			</>
+		);
+	else if (c.phase === "sent" && !p.l.reported?.on)
+		body = (
+			<>
+				<Icon k="off" />
+				<span>Off · saved, and staged for when it turns on</span>
+			</>
+		);
+	else if (c.phase === "sent" && confirmed)
+		body = (
+			<>
+				<Icon k="ok" />
+				<span>Sent · the light now gets {K(p.gets)}</span>
+			</>
+		);
+	else if (c.phase === "sent" && Date.now() - c.at > 10000)
+		body = (
+			<>
+				<Icon k="waiting" />
+				<span>Saved · waiting for the light to report {K(p.gets)}</span>
+			</>
+		);
+	else if (c.phase !== "idle")
+		body = (
+			<>
+				<span class="spin" aria-hidden="true" />
+				<span>Sending {K(p.gets)}…</span>
+			</>
+		);
+	return (
+		<p class="live" aria-live="polite">
+			{body}
+		</p>
+	);
+}
+
+function Calibration(p: {
+	store: Store;
+	cal: Calibrator;
+	l: Light;
+	peers: number;
+}) {
+	const { l, cal } = p;
+	const disabled = p.store.offline.value;
+	if (!hasColour(l))
+		return (
+			<section class="sec">
+				<h3>Colour calibration</h3>
+				<p class="faint">Brightness-only light. Nothing to calibrate.</p>
+			</section>
+		);
+	const off = cal.offset(l);
+	const range = l.caps.kelvin;
+	const curve = l.target.kelvin;
+	const held = l.holds.find((h) => h.axis === "kelvin")?.value;
+	const gets = held ?? calibrated(curve, off, range);
+	const limit = held === undefined ? calibrationLimit(curve, off, range) : null;
+	const cfg = l.cctOffsetKConfig;
+	const saved = l.saved && cal.cal(l.id).value.phase !== "sending";
+	const pos =
+		((Math.max(-RANGE, Math.min(RANGE, off)) + RANGE) / (2 * RANGE)) * 100;
+	return (
+		<section class="sec cal-sec" id="cal">
+			<div class="sec-head">
+				<h3>Colour calibration</h3>
+				<span class="faint">{offsetWord(off)}</span>
+			</div>
+			<div
+				class="split"
+				role="img"
+				aria-label={`Curve ${K(curve)}, light gets ${K(gets)}`}
+			>
+				<span style={{ background: kelvinRGB(curve) }} />
+				<span style={{ background: kelvinRGB(gets) }} />
+			</div>
+			<div class="split-lbl">
+				<span>
+					Curve <b>{K(curve)}</b>
+				</span>
+				<span>
+					Light gets <b>{K(gets)}</b>
+				</span>
+			</div>
+			<div class="stepper">
+				<button
+					type="button"
+					class="btn"
+					aria-label={`Warmer by ${STEP} K`}
+					disabled={disabled || off <= -RANGE}
+					onClick={() => cal.set(l.id, off - STEP)}
+				>
+					<Icon k="minus" />
+					Warmer
+				</button>
+				<output aria-live="polite">
+					<b>{signed(off)}</b>
+					<span>at {K(REF_K)}</span>
+				</output>
+				<button
+					type="button"
+					class="btn"
+					aria-label={`Cooler by ${STEP} K`}
+					disabled={disabled || off >= RANGE}
+					onClick={() => cal.set(l.id, off + STEP)}
+				>
+					Cooler
+					<Icon k="plus" />
+				</button>
+			</div>
+			<input
+				class="cal-range"
+				type="range"
+				min={-RANGE}
+				max={RANGE}
+				step={STEP}
+				value={off}
+				disabled={disabled}
+				aria-label={`Colour offset at ${K(REF_K)}`}
+				aria-valuetext={signed(off)}
+				style={{ "--pos": `${pos}%` }}
+				onInput={(e) => cal.set(l.id, Number(e.currentTarget.value))}
+			/>
+			<div class="range-ends">
+				<span>Warmer</span>
+				<span>0</span>
+				<span>Cooler</span>
+			</div>
+			<LiveLine l={l} cal={cal} gets={gets} held={held} />
+			{limit ? (
+				<p class="note warn">
+					<Icon k="late" />
+					<span>
+						At this bulb’s {limit.end}, {K(limit.gets)}. The full correction
+						returns once the target is{" "}
+						{limit.end === "warmest" ? "above" : "below"} {K(limit.returns)}.
+					</span>
+				</p>
+			) : null}
+			<div class="cfg">
+				<span>
+					Config <code>cctOffsetK</code> <b>{signed(cfg)}</b>
+					{saved && off !== cfg ? " · saved value in use" : ""}
+				</span>
+				<button
+					type="button"
+					class="btn quiet"
+					disabled={disabled || (!l.saved && off === cfg)}
+					onClick={() => cal.reset(l)}
+				>
+					Reset to {signed(cfg)}
+				</button>
+			</div>
+			{p.peers > 1 ? (
+				<a
+					class="more-link"
+					href={`#/status/match/${encodeURIComponent(l.room)}`}
+				>
+					<Icon k="tune" />
+					Match with the other {roomName(l.room)} lights
+				</a>
+			) : null}
+		</section>
+	);
+}
+
+function Values(p: { l: Light; gets: number; offsetK: number }) {
+	const { l, gets } = p;
+	const colour = hasColour(l);
+	const hb = l.holds.find((h) => h.axis === "brightnessPct");
+	const hk = l.holds.find((h) => h.axis === "kelvin");
+	const off = l.status === "off" || l.status === "staged";
+	const gone = l.status === "offline" || l.status === "waiting";
+	const b = off ? "Off" : pct(hb?.value ?? l.desired.brightnessPct);
+	const k = colour ? K(gets) : "—";
+	return (
+		<table class="vt" aria-label="Curve and light values">
+			<thead>
+				<tr>
+					<td />
+					<th scope="col">Curve</th>
+					<th scope="col">{off ? "Staged" : "Light"}</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<th scope="row">Brightness</th>
+					<td class="v">{pct(l.target.brightnessPct)}</td>
+					<td class="v">{gone ? "—" : hb ? <em>{b}</em> : b}</td>
+				</tr>
+				<tr>
+					<th scope="row">Colour</th>
+					<td class="v">{colour ? K(l.target.kelvin) : "—"}</td>
+					<td class="v">
+						{gone ? "—" : hk ? <em>{k}</em> : k}
+						{!(hk || gone) && colour && p.offsetK ? (
+							<>
+								{" "}
+								<Icon k="cal" label="calibrated" />
+							</>
+						) : null}
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	);
+}
+
+function Hold({ l, offset }: { l: Light; offset: number }) {
+	if (!l.holds.length) return null;
+	const until = Math.min(...l.holds.map((h) => h.until ?? Infinity));
+	return (
+		<section class="sec">
+			<h3>Hold</h3>
+			<dl class="kv">
+				{l.holds.map((h) => (
+					<Fragment key={h.axis}>
+						<dt>{axisName[h.axis]}</dt>
+						<dd>
+							Held at {h.axis === "kelvin" ? K(h.value) : pct(h.value)}{" "}
+							<span class="faint">
+								{[
+									h.since != null ? `since ${clockTime(h.since, offset)}` : "",
+									holdSource(h),
+								]
+									.filter(Boolean)
+									.join(" · ")}
+							</span>
+						</dd>
+					</Fragment>
+				))}
+				<dt>Releases</dt>
+				<dd>
+					When the light is turned off
+					{Number.isFinite(until) ? (
+						<span class="faint"> · or at {clockTime(until, offset)}</span>
+					) : null}
+				</dd>
+			</dl>
+		</section>
+	);
+}
+
+function LightSheet(p: {
+	store: Store;
+	cal: Calibrator;
+	light: Signal<Light>;
+	onClose: () => void;
+}) {
+	const l = p.light.value;
+	const offset = p.store.offset.value;
+	const v = row(l, offset);
+	const colour = hasColour(l);
+	const offsetK = p.cal.offset(l);
+	const gets =
+		l.holds.find((h) => h.axis === "kelvin")?.value ??
+		calibrated(l.target.kelvin, offsetK, l.caps.kelvin);
+	const peers = (
+		p.store.layout.value.find((r) => r.id === l.room)?.lights ?? []
+	).filter((id) => {
+		const x = p.store.lights.get(id)?.peek();
+		return x && hasColour(x);
+	}).length;
+	const [low, high] = l.caps.kelvin;
+	return (
+		<>
+			<Head
+				icon={<Swatch k={l.reported?.on && colour ? gets : null} cls="lg" />}
+				title={l.id}
+				sub={[
+					roomName(l.room),
+					l.model ?? kind(l),
+					colour ? `${fmtK(low)}–${fmtK(high)}\u00a0K` : "",
+				]
+					.filter(Boolean)
+					.join(" · ")}
+				onClose={p.onClose}
+			/>
+			<p class="sheet-st">
+				<St kind={v.status} word={v.word} more={v.more} />
+			</p>
+			<Values l={l} gets={gets} offsetK={offsetK} />
+			<Hold l={l} offset={offset} />
+			<Calibration store={p.store} cal={p.cal} l={l} peers={peers} />
+			<p class="faint foot">
+				{l.lastReport != null
+					? `Last report ${clockSeconds(l.lastReport, offset)}`
+					: "No report yet"}{" "}
+				· <a href="#/timeline">today’s timeline</a>
+			</p>
+		</>
+	);
+}
+
+function MatchRow(p: { store: Store; cal: Calibrator; id: string }) {
+	const l = p.store.lights.get(p.id)?.value;
+	if (!l) return null;
+	if (!hasColour(l))
+		return (
+			<li class="mrow dim">
+				<Swatch k={null} />
+				<span class="name">{l.id}</span>
+				<span class="st-more">brightness only</span>
+			</li>
+		);
+	const off = p.cal.offset(l);
+	const on = l.available && !!l.reported?.on;
+	const gets =
+		l.holds.find((h) => h.axis === "kelvin")?.value ??
+		calibrated(l.target.kelvin, off, l.caps.kelvin);
+	const disabled = !on || p.store.offline.value;
+	return (
+		<li class={on ? "mrow" : "mrow dim"}>
+			<Swatch k={on ? gets : null} cls="md" />
+			<span class="name">
+				{l.id}
+				<small>
+					{!l.available
+						? "Offline"
+						: on
+							? `Gets ${K(gets)}`
+							: "Off · turn on to compare"}
+				</small>
+			</span>
+			<span class={off ? "v on" : "v"}>{signed(off)}</span>
+			<span class="mini-step">
+				<button
+					type="button"
+					class="btn sq"
+					aria-label={`${l.id} warmer`}
+					disabled={disabled || off <= -RANGE}
+					onClick={() => p.cal.set(l.id, off - STEP)}
+				>
+					<Icon k="minus" />
+				</button>
+				<button
+					type="button"
+					class="btn sq"
+					aria-label={`${l.id} cooler`}
+					disabled={disabled || off >= RANGE}
+					onClick={() => p.cal.set(l.id, off + STEP)}
+				>
+					<Icon k="plus" />
+				</button>
+			</span>
+		</li>
+	);
+}
+
+function MatchLive(p: { store: Store; cal: Calibrator; ids: string[] }) {
+	const [now, setNow] = useState(Date.now());
+	useEffect(() => {
+		const t = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(t);
+	}, []);
+	const cals = p.ids.map((id) => [id, p.cal.cal(id).value] as const);
+	const failed = cals.find(([, c]) => c.phase === "error");
+	const sending = cals.find(([, c]) => c.phase === "sending");
+	const last = lastSent.value;
+	let body: ComponentChildren = null;
+	if (failed) {
+		const [id, c] = failed;
+		body = (
+			<>
+				<Icon k="bad" />
+				<span>
+					Couldn’t save {id} ({c.error}).{" "}
+					<button
+						type="button"
+						class="btn quiet inline"
+						onClick={() => p.cal.retry(id)}
+					>
+						Retry
+					</button>
+				</span>
+			</>
+		);
+	} else if (sending)
+		body = (
+			<>
+				<span class="spin" aria-hidden="true" />
+				<span>Sending {sending[0]}…</span>
+			</>
+		);
+	else if (last && p.ids.includes(last.id))
+		body = (
+			<>
+				<Icon k="ok" />
+				<span>
+					Saved as you go · {last.id} sent{" "}
+					{now - last.at < 60000
+						? `${Math.max(0, Math.round((now - last.at) / 1000))} s`
+						: span((now - last.at) / 60000)}{" "}
+					ago
+				</span>
+			</>
+		);
+	return (
+		<p class="live" aria-live="polite">
+			{body}
+		</p>
+	);
+}
+
+function MatchSheet(p: {
+	store: Store;
+	cal: Calibrator;
+	room: string;
+	onClose: () => void;
+}) {
+	const ids = p.store.layout.value.find((r) => r.id === p.room)?.lights ?? [];
+	const lights = ids.flatMap((id) => p.store.lights.get(id)?.value ?? []);
+	const asked = lights.find((l) => hasColour(l))?.target.kelvin;
+	return (
+		<>
+			<Head
+				icon={
+					<span class="ico-lg">
+						<Icon k="tune" />
+					</span>
+				}
+				title="Match colours"
+				sub={`${roomName(p.room)}${asked ? ` · all lights asked for ${K(asked)}` : ""}`}
+				onClose={p.onClose}
+			/>
+			<p class="help">
+				Look at the lights together. Nudge any that look off until they match.
+				Each step is 25 K and is sent straight away.
+			</p>
+			<ul class="match">
+				{ids.map((id) => (
+					<MatchRow key={id} store={p.store} cal={p.cal} id={id} />
+				))}
+			</ul>
+			<MatchLive store={p.store} cal={p.cal} ids={ids} />
+			<p class="faint foot">
+				Offsets are measured at {K(REF_K)} and shift the whole curve by the same
+				mired step. Colour holds are left alone.
+			</p>
+		</>
+	);
+}
+
+export function Sheets({ store, cal }: { store: Store; cal: Calibrator }) {
+	const s = sheet.value;
+	if (!s || route.value !== "status" || !store.loaded.value) return null;
+	const close = () => {
+		closeSheet();
+		cal.forget();
+	};
+	if (s.kind === "light") {
+		const light = store.lights.get(s.id);
+		if (!light) return null;
+		return (
+			<Dialog
+				key={`light-${s.id}`}
+				onClose={close}
+				fallback={() =>
+					document.querySelector<HTMLElement>(
+						`[data-light="${CSS.escape(s.id)}"]`,
+					)
+				}
+			>
+				<LightSheet store={store} cal={cal} light={light} onClose={close} />
+			</Dialog>
+		);
+	}
+	if (!store.rooms.has(s.room)) return null;
+	return (
+		<Dialog
+			key={`match-${s.room}`}
+			onClose={close}
+			fallback={() =>
+				document.querySelector<HTMLElement>(
+					`[aria-controls="menu-${CSS.escape(s.room)}"]`,
+				)
+			}
+		>
+			<MatchSheet store={store} cal={cal} room={s.room} onClose={close} />
+		</Dialog>
+	);
+}
