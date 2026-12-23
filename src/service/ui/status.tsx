@@ -77,11 +77,13 @@ function ProfileItems(p: { store: Store; room: string; current: string }) {
 				>
 					<span />
 					<span class="mi">
-						<b>{name}</b>
+						<b>
+							{name}
+							{name === configured ? <span> · config.json</span> : null}
+						</b>
 						<span>
 							{fmtK(v.kelvin[0])}–{fmtK(v.kelvin[1])} K · bed{" "}
 							{v.bedtime === 1440 ? "24:00" : hhmm(v.bedtime)}
-							{name === configured ? " · config.json" : ""}
 						</span>
 					</span>
 					{name === current ? <Icon k="check" /> : <span />}

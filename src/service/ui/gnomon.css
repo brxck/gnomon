@@ -3081,8 +3081,12 @@ fieldset.jump {
 	margin-top: 14px;
 	padding-top: 12px;
 }
-.help + .remote {
+.card-head + .remote {
 	margin-top: 14px;
+}
+.card-head + .prow {
+	border-top: 0;
+	margin-top: 4px;
 }
 .remote-head {
 	display: flex;
