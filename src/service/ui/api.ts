@@ -16,7 +16,7 @@ function token() {
 		return null;
 	}
 }
-async function send(method: string, path: string, body?: unknown) {
+export async function send(method: string, path: string, body?: unknown) {
 	const request = () => {
 		const t = token();
 		const init: RequestInit = {

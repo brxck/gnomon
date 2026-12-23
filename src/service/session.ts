@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 import type { Command, State } from "../core";
 import { type Config, type CtVia, ctVia, offsetK } from "../core/config";
+import { type Settings, settings } from "../core/wake";
 import type { Sun, Values } from "../curve";
 import { Controller } from "./controller";
 import { savedHistory } from "./history";
@@ -25,6 +26,7 @@ const hold = z.object({
 	until: z.number().nullable(),
 });
 const snapshot = z.object({
+	wakes: z.record(z.string(), settings).optional(),
 	version: z.literal(1).optional(),
 	offsets: z.record(z.string(), offsetK).optional(),
 	// White via colour, where the page set it apart from config.
@@ -87,6 +89,17 @@ const pending = new WeakMap<Controller, Snapshot>();
 export function restore(c: Controller, saved: Snapshot) {
 	for (const [key, on] of Object.entries(saved.switches))
 		if (c.switches.has(key)) c.switches.set(key, on);
+	for (const [room, data] of Object.entries(saved.wakes ?? {})) {
+		if (!c.wakes.has(room)) continue;
+		const savedWake = structuredClone(data);
+		if (
+			savedWake.changes.selected?.some(
+				(id) => c.config.lights[id]?.room !== room,
+			)
+		)
+			delete savedWake.changes.selected;
+		c.wakes.set(room, savedWake);
+	}
 	const started = c.now();
 	c.syncModes(started);
 	for (const [key, m] of Object.entries(saved.modes ?? {}))
@@ -146,6 +159,7 @@ export function serialize(c: Controller, history = true) {
 	}
 	return JSON.stringify({
 		version: 1,
+		wakes: c.wakes.size ? Object.fromEntries(c.wakes) : undefined,
 		offsets: offsets.size ? Object.fromEntries(offsets) : undefined,
 		vias: vias.size ? Object.fromEntries(vias) : undefined,
 		switches: Object.fromEntries(c.switches),
@@ -163,6 +177,7 @@ export type Header = {
 	saved: Snapshot;
 };
 export type Input =
+	| { type: "wake"; room: string; changes: Settings["changes"] }
 	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
 	| { type: "via"; light: string; ctVia: CtVia }
 	| {
@@ -214,6 +229,7 @@ export function session(
 			if (input.type === "mqtt")
 				c.receive(input.topic, input.value, input.retained);
 			else if (input.type === "tick") c.tick(input.minute, input.sun);
+			else if (input.type === "wake") c.setWake(input.room, input.changes);
 			else if (input.type === "mode") c.mode(input.mode, input.room);
 			else if (input.type === "calibrate") {
 				if (c.states.has(input.light)) {

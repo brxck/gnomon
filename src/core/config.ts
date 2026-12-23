@@ -2,6 +2,9 @@ import { z } from "zod";
 import { profile, range, values } from "../curve";
 
 export const offsetK = z.number().min(-1700).max(7300);
+
+import { wake } from "./wake";
+
 const id = z.string().min(1);
 // How white is sent: as a colour temperature, or as xy on the locus.
 export const ctVia = z.enum(["ct", "xy"]);
@@ -47,7 +50,7 @@ export const config = z
 			.optional(),
 		verifiedModels: z.array(id).default([]),
 		profiles: map(profile),
-		rooms: map(z.object({ profile: id })),
+		rooms: map(z.object({ profile: id, wake: wake.optional() })),
 		lights: map(
 			z.object({
 				room: id,
@@ -78,6 +81,11 @@ export const config = z
 	})
 	.refine(
 		(c) =>
+			Object.entries(c.rooms).every(([room, r]) =>
+				Object.keys(r.wake?.lights ?? {}).every(
+					(light) => c.lights[light]?.room === room,
+				),
+			) &&
 			Object.values(c.rooms).every((r) =>
 				Object.hasOwn(c.profiles, r.profile),
 			) &&

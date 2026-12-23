@@ -21,7 +21,7 @@ const lights: [string, string, Partial<Model>, boolean, number?][] = [
 	["Counter strip", "kitchen", { colourModes: ["brightness"] }, true],
 	["Desk lamp", "study", white, true],
 	["Bedroom ceiling", "bedroom", { execute_if_off: true }, false],
-	["Bedside lamp", "bedroom", { kelvin: [2200, 4000] }, true, -100],
+	["Bedside lamp", "bedroom", { kelvin: [2200, 4000] }, false, -100],
 ];
 const configured: Record<string, unknown> = {};
 for (const [id, room, model, , offset] of lights) {
@@ -51,7 +51,16 @@ const settings = config.parse({
 		living_room: { profile: "day" },
 		kitchen: { profile: "day" },
 		study: { profile: "day" },
-		bedroom: { profile: "day" },
+		bedroom: {
+			profile: "day",
+			wake: {
+				at: "07:00",
+				lights: {
+					"Bedside lamp": { brightnessPct: 60 },
+					"Bedroom ceiling": {},
+				},
+			},
+		},
 	},
 	lights: configured,
 	groups: {},

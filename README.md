@@ -16,7 +16,8 @@ plugin and no cloud.
   an app, Gnomon holds that setting until the light is turned off. Changing
   brightness leaves colour on the curve, and changing colour leaves
   brightness on it.
-- **Never turns lights on.** Automatic updates never change power. Lights
+- **[Wake](docs/wake.md)** can turn on selected lights before a set time.
+  Outside an explicit wake, automatic updates never change power. Lights
   that support it are pre-set while off, so they come on at the right colour.
 - **Puts presses first.** Button presses go out ahead of curve updates, and
   sends are paced so the Zigbee network isn't flooded.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ctVia } from "../core/config";
+import { edit } from "../core/wake";
 import type { Controller } from "./controller";
 import type { Decision, Input } from "./session";
 import { type Events, entry, mode, snapshot } from "./status";
@@ -121,6 +122,24 @@ export async function serve(
 		return Response.json(room ? status.rooms[room] : status.house);
 	}
 	const puts = new Map([
+		[
+			"/api/wake",
+			(body: unknown) => {
+				const result = z
+					.strictObject({ room: z.string(), changes: edit })
+					.safeParse(body);
+				if (!result.success) return error(400);
+				const { room, changes } = result.data;
+				if (!c.wakes.has(room)) return error(404);
+				if (
+					!Object.keys(changes).length ||
+					changes.selected?.some((id) => c.config.lights[id]?.room !== room)
+				)
+					return error(400);
+				dispatch({ type: "wake", room, changes });
+				return Response.json(read().rooms[room]);
+			},
+		],
 		["/api/mode", putMode],
 		["/api/white", white],
 	]);

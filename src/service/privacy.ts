@@ -8,11 +8,29 @@ export function privacy() {
 		Object.fromEntries(Object.entries(map).map(([k, v]) => [rename(k), v]));
 	function toggle(k: string) {
 		if (k === "sleep" || k === "pause") return k;
-		if (!/^(sleep_|adapt_|target_).+/.test(k)) return hash(k);
+		if (!/^(sleep_|adapt_|wake_|time_|target_).+/.test(k)) return hash(k);
 		return k.replace(
-			/^(sleep_|adapt_|target_)(.+)$/,
+			/^(sleep_|adapt_|wake_|time_|target_)(.+)$/,
 			(_, prefix, id) => prefix + hash(id),
 		);
+	}
+	function maskWakeHeader(h: Header) {
+		const wakes = h.saved.wakes;
+		if (!wakes) return;
+		h.saved.wakes = keys(wakes);
+		for (const w of Object.values(wakes)) {
+			if (w.changes.selected) w.changes.selected = w.changes.selected.map(hash);
+			if (w.run) {
+				w.run.started = w.run.started.map(hash);
+				if (w.run.lit) w.run.lit = hash(w.run.lit);
+			}
+		}
+	}
+	function maskWakeInput(i: Frame["input"]) {
+		if (i.type === "wake") {
+			i.room = hash(i.room);
+			if (i.changes.selected) i.changes.selected = i.changes.selected.map(hash);
+		}
 	}
 	return {
 		header(source: Header) {
@@ -33,6 +51,7 @@ export function privacy() {
 				l.coordinator = hash(l.coordinator);
 			}
 			for (const r of Object.values(c.rooms)) {
+				if (r.wake) r.wake.lights = keys(r.wake.lights);
 				r.profile = hash(r.profile);
 			}
 			for (const g of Object.values(c.groups)) {
@@ -45,6 +64,7 @@ export function privacy() {
 					if ("light" in a) a.light = hash(a.light);
 					if ("group" in a) a.group = hash(a.group);
 				}
+			maskWakeHeader(h);
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
 			if (h.saved.vias) h.saved.vias = keys(h.saved.vias);
 			h.saved.lights = keys(h.saved.lights);
@@ -59,6 +79,7 @@ export function privacy() {
 		frame(source: Frame) {
 			const f = structuredClone(source),
 				i = f.input;
+			maskWakeInput(i);
 			if (i.type === "mode" && i.room) i.room = hash(i.room);
 			if ("light" in i) i.light = hash(i.light);
 			for (const d of f.decisions) d.id = hash(d.id);
