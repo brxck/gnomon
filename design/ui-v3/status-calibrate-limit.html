@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Status (calibration at the bulb limit)</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { house, sun } from "./house.js";
+import { status, } from "./mock.js";
+
+// Late evening, Bedroom in sleep. Bedside lamp runs cool (−100 K) but the
+// sleep target is already its warmest 2,200 K, so the correction is limited.
+// The saved value also differs from config.
+const minute = 1370;
+const rooms = house(minute, { bedroomSleep: true, kitchenPaused: true });
+const l = rooms[3].lights[1];
+Object.assign(l, { open: true, configOffsetK: -50, model: "Bedside lamp", lastReport: "22:49:40" });
+status({
+	dateLabel: "Tue 22 Dec", minute, sun,
+	conn: { ok: true, text: "Live" },
+	switches: { pause: false, sleep: false },
+	sheet: "bedroom/Bedside lamp",
+	rooms: [rooms[3], rooms[0], rooms[1], rooms[2]],
+	events: [
+		{ at: "22:50", icon: "calib", text: "Bedside lamp calibrated to −100 K", why: "Limited at 2,200 K right now" },
+		{ at: "22:30", icon: "sleep", text: "Bedroom remote: sleep on" },
+	],
+});
+</script>
+</body>
+</html>
