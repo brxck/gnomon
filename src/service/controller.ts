@@ -172,12 +172,14 @@ export class Controller {
 		for (const [key, on] of this.switches)
 			this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
 	}
-	pass(id: string, event: Event) {
+	// note: reasons to add to the log entry, from outside the reducer.
+	pass(id: string, event: Event, note: string[] = []) {
 		const s = this.states.get(id),
 			l = this.config.lights[id];
 		if (!s || !l) return;
 		const now = this.now();
 		const { state, commands, reasons } = reduce(s, event, now);
+		reasons.push(...note);
 		this.states.set(id, state);
 		let command = commands[0];
 		if (event.type !== "sent") {
@@ -234,12 +236,30 @@ export class Controller {
 	// come from config.json alone, so only profiles, the hold length and
 	// remotes change. Each light moves to its room's curve at once, and the
 	// HA mirror gets the new target.
+	// A room that moves to another profile notes it in each light's log
+	// entry, as "profile <new>" and "was <old>", for Recent. A rename isn't a
+	// move: the old name is gone and the new one wasn't there before.
 	reconfigure(next: Config) {
+		const prev = this.config;
 		this.config = next;
 		for (const [id, l] of Object.entries(next.lights)) {
-			const profile = next.profiles[next.rooms[l.room]?.profile ?? ""];
+			const name = next.rooms[l.room]?.profile ?? "";
+			const profile = next.profiles[name];
 			if (!profile || !this.states.has(id)) continue;
-			this.pass(id, { type: "config", profile, holdTtlMs: next.holdTtlMs });
+			const was = prev.rooms[l.room]?.profile;
+			const renamed =
+				was !== undefined &&
+				!Object.hasOwn(next.profiles, was) &&
+				!Object.hasOwn(prev.profiles, name);
+			const moved =
+				was !== undefined && was !== name && !renamed
+					? [`profile ${name}`, `was ${was}`]
+					: [];
+			this.pass(
+				id,
+				{ type: "config", profile, holdTtlMs: next.holdTtlMs },
+				moved,
+			);
 			this.publish(
 				`gnomon/target_${id}/state`,
 				this.states.get(id)?.desired,

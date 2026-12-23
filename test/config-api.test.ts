@@ -8,7 +8,8 @@ import {
 	session,
 } from "../src/service/session";
 import { type ConfigView, Settings } from "../src/service/settings";
-import { statusSchema } from "../src/service/status";
+import { entry, statusSchema } from "../src/service/status";
+import { recent } from "../src/service/ui/format";
 import { file } from "./house-config";
 
 const sun = { sunrise: 360, sunset: 1080 };
@@ -420,6 +421,30 @@ test("a set-aside overlay is reported in status", async () => {
 		expect(v.changes).toEqual([
 			{ key: ["deleted", "nursery"], kind: "deleted", profile: "nursery" },
 		]);
+	} finally {
+		await api.stop();
+	}
+});
+
+test("a room's new profile shows in Recent, but a rename doesn't", async () => {
+	const { api, write, c } = await setup();
+	try {
+		await write("PUT", "/api/config/rooms/loft", { profile: "nursery" });
+		const logged = c.log.flatMap((d) => entry(d) ?? []);
+		const moved = logged.filter((e) => e.event === "config");
+		expect(moved.map((e) => e.id)).toEqual(["Loft lamp"]);
+		expect(moved[0]?.reasons).toContain("profile nursery");
+		expect(moved[0]?.reasons).toContain("was day");
+		const items = recent(logged, (id) => c.config.lights[id]?.room);
+		expect(items[0]?.text).toBe("Loft now uses the nursery profile");
+		expect(items[0]?.why).toStartWith("was day");
+		const before = c.log.length;
+		await write("POST", "/api/config/profiles/day/rename", { name: "evening" });
+		expect(
+			c.log
+				.slice(before)
+				.filter((d) => d.reasons.some((r) => r.startsWith("profile "))),
+		).toEqual([]);
 	} finally {
 		await api.stop();
 	}

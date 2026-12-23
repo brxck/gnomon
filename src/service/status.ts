@@ -200,6 +200,9 @@ export function entry(d: Decision): Events["log"] | undefined {
 	if (
 		!notable.has(d.event) &&
 		d.event !== "availability" &&
+		!(
+			d.event === "config" && d.reasons.some((r) => r.startsWith("profile "))
+		) &&
 		!(d.event === "report" && d.reasons.some((r) => r.endsWith(" inferred")))
 	)
 		return;
