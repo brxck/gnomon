@@ -14,13 +14,18 @@ import {
 	serialize,
 	session,
 } from "./session";
+import { Settings } from "./settings";
 
 if (["report", "replay"].includes(Bun.argv[2] ?? ""))
 	process.exit(await offline(Bun.argv.slice(2)));
 
-const settings = config.parse(
-	await Bun.file(Bun.argv[2] ?? "config.json").json(),
-);
+const file: unknown = await Bun.file(Bun.argv[2] ?? "config.json").json();
+const seed = config.parse(file);
+const path = seed.stateFile ?? "gnomon-state.json";
+// Settings saved from the UI ride in the state file, over config.json.
+const { overlay: saved, ...state } = loadState(path);
+const edits = new Settings(file, saved);
+const settings = edits.config;
 const readClock = clock(settings);
 const at = Date.now();
 const initial = readClock(at);
@@ -30,11 +35,10 @@ const connectClient = () =>
 		queueQoSZero: false,
 		resubscribe: false,
 	});
-const path = settings.stateFile ?? "gnomon-state.json";
 const header: Header = {
 	version: 1,
 	config: settings,
-	saved: loadState(path),
+	saved: state,
 	at,
 	...initial,
 };
@@ -60,14 +64,15 @@ const { c: service, run } = session(
 );
 // Modes, holds and offsets are saved as they change. The day-strip history
 // changes on every report, so it is saved with them or every 5 minutes.
-let previous = serialize(service, false);
+const save = (history: boolean) => serialize(service, history, edits.stored);
+let previous = save(false);
 let historySaved = Date.now();
 function dispatch(input: Input) {
 	const frame = run(Date.now(), input);
 	if (input.type !== "flush" || frame.decisions.length) {
-		const core = serialize(service, false);
+		const core = save(false);
 		if (previous !== core || frame.at - historySaved > 300000) {
-			saveState(path, serialize(service));
+			saveState(path, save(true));
 			previous = core;
 			historySaved = frame.at;
 		}
@@ -91,6 +96,7 @@ const api = await serve(service, dispatch, initial.minute, {
 		.map((h) => h.trim()),
 	port: Number(process.env["PORT"] ?? 8080),
 	token,
+	settings: edits,
 });
 let generation = 0;
 const client = connectClient();

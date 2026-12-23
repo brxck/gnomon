@@ -25,6 +25,9 @@ export type Event =
 	// Send white as colour temperature or as xy from now on.
 	| { type: "via"; ctVia: CtVia }
 	| { type: "tick"; minute: number; sun: Sun }
+	// A new curve or hold length from a settings change. Holds already
+	// running keep their end time.
+	| { type: "config"; profile: Profile; holdTtlMs: number }
 	| { type: "report"; value: Report; at: number }
 	| { type: "availability"; available: boolean }
 	| { type: "sleep"; sleep: boolean }
@@ -151,6 +154,10 @@ export function reduce(previous: State, e: Event, now: number) {
 			break;
 		case "sleep":
 			s.sleep = e.sleep;
+			break;
+		case "config":
+			s.profile = e.profile;
+			s.holdTtlMs = e.holdTtlMs;
 			break;
 		case "sent": {
 			const cmd = e.command;

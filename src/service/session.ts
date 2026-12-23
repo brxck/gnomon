@@ -46,6 +46,9 @@ const snapshot = z.object({
 	),
 	// Today's day-strip history. A bad one is dropped, not the whole state.
 	history: savedHistory.optional().catch(undefined),
+	// Settings saved from the UI over config.json. Kept as it is here and
+	// checked by Settings, so a bad one is reported, not lost.
+	overlay: z.unknown().optional(),
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export function migrate(input: unknown): Snapshot {
@@ -130,8 +133,9 @@ export function restore(c: Controller, saved: Snapshot) {
 		});
 	}
 }
-// With history false, the parts that must be saved straight away.
-export function serialize(c: Controller, history = true) {
+// With history false, the parts that must be saved straight away. The
+// overlay is the UI's settings, saved with the rest.
+export function serialize(c: Controller, history = true, overlay?: unknown) {
 	const unresolved = pending.get(c);
 	const lights = new Map(Object.entries(unresolved?.lights ?? {}));
 	const offsets = new Map(Object.entries(unresolved?.offsets ?? {}));
@@ -152,6 +156,7 @@ export function serialize(c: Controller, history = true) {
 		modes: Object.fromEntries(c.modes),
 		lights: Object.fromEntries(lights),
 		history: history ? c.history.save() : undefined,
+		overlay,
 	});
 }
 export type Header = {
@@ -165,6 +170,8 @@ export type Header = {
 export type Input =
 	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
 	| { type: "via"; light: string; ctVia: CtVia }
+	// Settings changed in the UI: the merged config to use from now on.
+	| { type: "config"; config: Config }
 	| {
 			type: "mode";
 			room?: string | undefined;
@@ -222,6 +229,7 @@ export function session(
 					c.pass(input.light, input);
 				}
 			} else if (input.type === "via") c.whiteVia(input.light, input.ctVia);
+			else if (input.type === "config") c.reconfigure(input.config);
 			else c.flush();
 			return { at, input, decisions };
 		},

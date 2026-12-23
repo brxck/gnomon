@@ -150,6 +150,62 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
 - `PUT /api/white` takes `{"light":"Lamp","ctVia":"xy"}` or `"ct"` and
   answers with the light record. `caps.ctVia` is the mode in use and
   `ctViaConfig` is config's. `"xy"` is refused for lights that can't take it.
+- `/api/config` reads and edits the settings saved from the page (see
+  [Settings from the page](#settings-from-the-page)). `GET /api/config`
+  returns each profile's values with the ones it's compared with (`base`),
+  where it came from (`from`, its config.json name or null) and the fields
+  saved here (`changed`); each room's profile with config.json's; the hold
+  length; every remote button with config.json's binding; the last few
+  actions seen per Zigbee2MQTT device (`seen`); and the list of `changes`,
+  each with the `key` that resets it. Every write answers with the same view.
+  - `POST /api/config/profiles` takes `{"name":"reading"}` for a profile
+    with the schema defaults, or `{"name":"reading","from":"day"}` for a
+    copy. Names are lower case letters, numbers and dashes.
+  - `PUT /api/config/profiles/day` takes a whole profile, as in config.json.
+  - `POST /api/config/profiles/day/rename` takes `{"name":"evening"}`.
+  - `DELETE /api/config/profiles/day` is refused (409) while a room uses it.
+  - `PUT /api/config/rooms/zone` takes `{"profile":"evening"}`.
+  - `PUT /api/config/hold` takes `{"holdTtlMs":14400000}`.
+  - `PUT /api/config/remotes/button/dim` takes a binding, as in config.json.
+    `DELETE` removes the button.
+  - `DELETE /api/config/overlay/<key>` undoes one change, with the `key`
+    from `changes` joined by `/`: `holdTtlMs`, `rooms/zone`,
+    `remotes/button/dim`, `profiles/day`, `profiles/day/sunrise/earliest`,
+    `renamed/day` or `deleted/day`. `DELETE /api/config/overlay` drops
+    them all.
+  - `GET /api/config/export` downloads config.json with the changes merged
+    in. It has the location in it, so it needs the token if one is set.
+
+  A refused write answers 400, 404 or 409 with `errors`, each a dotted
+  `path` such as `profiles.day.sunrise.earliest` and a `message`. The
+  event stream sends `profiles` and `settings` when they change, and an
+  `action` event for each button press, with the device and its action.
+
+### Settings from the page
+
+`config.json` is the starting point, and nothing writes to it. Settings
+changed from the page are kept as an overlay in the state file, next to
+holds and calibration: changed profile fields, profiles made on the page,
+renamed and deleted profiles, each room's profile, `holdTtlMs` and remote
+buttons. Only what differs from config.json is kept, so setting a value
+back to config.json's drops it from the overlay.
+
+Every change is merged over config.json and checked with the same schema,
+including that every room's profile and every button's light, group or
+room exists. A change that fails is refused and nothing changes. One that
+passes applies at once, with no restart: lights move to their room's new
+curve and their Home Assistant target sensors update, the next button press
+uses the new binding, and a new hold length applies to new holds only.
+Holds already running keep their end time.
+
+At start-up the overlay is merged over config.json the same way. If it no
+longer fits (say config.json gained a room on a profile that was deleted on
+the page), Gnomon logs why and runs on config.json alone. The overlay stays
+in the state file, the status snapshot's `settings.fallback` lists what
+failed, and resetting a change or everything from the page clears it.
+Export config writes config.json with the changes merged, in the file's own
+shape: keys it leaves to the schema defaults stay out unless a change set
+them.
 
 ### Working on the page
 
