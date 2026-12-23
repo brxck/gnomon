@@ -231,6 +231,34 @@ Names are lower case letters, numbers and dashes. Renaming moves every room
 on the profile with it. A profile can't be deleted while a room uses it:
 give those rooms another profile first.
 
+#### A room's profile, and Settings
+
+A room's menu on Status (its mode button) has a Profile section: each
+profile with its colour range and bedtime, "config.json" on the room's
+configured one, and Edit profiles…, which opens the Curve page. Picking one
+applies at once. Recent notes it ("Bedroom now uses the reading profile",
+with what it was and where the lights are going), and the room's sub line
+names its profile, with the dot when it isn't config.json's.
+
+Settings is in the menu behind the mark in the header, under House, at
+`#/settings`:
+
+- **Manual changes** sets `holdTtlMs` in hours, 1 to 72. It saves as you
+  step. Holds already running keep their end time, and the line under it
+  names one.
+- **Remotes** lists each remote's buttons in words, with the Zigbee2MQTT
+  `action` under each. Buttons pressed recently that do nothing are listed
+  too. A button opens a sheet to choose what it does: nothing, sleep on or
+  off, brighter or dimmer (with repeat while held), stop stepping, a group
+  on or off, or set a light. Add a button waits for a press on that remote
+  and opens the sheet for it; Add a remote does the same for a device that
+  isn't bound yet.
+- **Saved here** lists every change kept in the overlay, with Export config
+  and Reset everything to config.json. If the overlay was set aside at
+  start-up, a banner says why and each change can be reset on its own.
+- **In config.json only** lists what the page doesn't edit: location and
+  time zone, the MQTT broker, lights, groups, recording and verified models.
+
 ### Working on the page
 
 `bun run dev` runs the real controller and the status page against the
@@ -239,8 +267,9 @@ edit `src/service/ui/`. `PORT` sets the port (8080) and `DEV_TIME=21:15`
 shifts the clock to that local time. The day's history before start-up is
 filled with a sample day, so the strips and the Timeline have something to
 show. Two simulated remotes set holds a few seconds after start. Send the process `SIGUSR1` to drop or
-restore the broker connection and `SIGUSR2` to take the kitchen lights
-offline or back.
+restore the broker connection, `SIGUSR2` to take the kitchen lights
+offline or back, and `SIGWINCH` to press a remote button nothing is bound
+to, for trying Add a button and Add a remote on Settings.
 
 The page is Preact with `@preact/signals`, bundled by Bun's HTML import and
 styled by `src/service/ui/gnomon.css`, which follows the mocks in
