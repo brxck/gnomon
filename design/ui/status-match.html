@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Status (match a room's colours)</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { evening, eveningEvents, house, sun } from "./house.js";
+import { defaults as p, status, target } from "./mock.js";
+
+const t = target(p, evening, sun);
+// Living room side by side. Every light is asked for the same curve colour;
+// each row shows its offset and what it actually gets.
+const rooms = house();
+rooms[0].matchK = t.kelvin;
+rooms[0].lights.push({ name: "Wall washer", state: "off", cctOffsetK: 0 });
+status({
+	dateLabel: "Tue 22 Dec", minute: evening, sun,
+	conn: { ok: true, text: "Live" },
+	switches: { pause: false, sleep: false },
+	match: "living",
+	rooms,
+	events: eveningEvents(t),
+});
+</script>
+</body>
+</html>

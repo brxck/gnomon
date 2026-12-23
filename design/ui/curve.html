@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Curve preview</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<script type="module">
+import { appbar, calibrated, chart, defaults, fmtK, hhmm, hover, kelvinRGB, kstrip, moments, phase, signed, span, target } from "./mock.js";
+
+const sun = { sunrise: 372, sunset: 1084 };
+const profiles = {
+	day: { ...defaults },
+	nursery: { ...defaults, kelvin: [2000, 4500], bedtime: 1170, dimMinutes: 120, eveningPct: 10, warmOnDim: true, sleep: { kelvin: 2000, brightnessPct: 2 } },
+};
+const rooms = { day: "Living room, Kitchen, Study, Bedroom", nursery: "Nursery" };
+// Lights with a cctOffsetK, per profile, from GET / (lights[].cctOffsetK).
+const cal = { day: [["Living room ceiling", -150, [2000, 6500]], ["Bedside lamp", 100, [2200, 4000]], ["Kitchen ceiling", -75, [2700, 6500]]], nursery: [] };
+let name = new URLSearchParams(location.search).get("profile") ?? "day";
+let at = Number(new URLSearchParams(location.search).get("t") ?? 1275);
+document.body.innerHTML = `${appbar("curve", { ok: true, text: "Live" })}
+<div class="report-head"><div><div class="meta"><span>Tue 22 Dec</span><span>Sunrise 06:12 · sunset 18:04</span></div><h1>Curve preview</h1></div>
+<div class="prof-pick"><label for="prof">Profile</label><select id="prof">${Object.keys(profiles).map((k) => `<option${k === name ? " selected" : ""}>${k}</option>`).join("")}</select><span class="faint" id="rooms"></span></div></div>
+<main class="curve-layout"><section class="card"><div class="legend"><span><i class="curve"></i>Curve</span><span><i class="sleep"></i>Sleep target</span><span><i class="band sleep"></i>Night</span></div>
+<div class="lc-charts"><h3>Brightness <span>%</span></h3><div class="chart" id="cb"></div><h3>Colour temperature <span>K</span></h3><div class="chart" id="ck"></div><div class="kstrip" id="cs"></div></div>
+<label class="sr" for="scrub">Time of day</label><input class="scrub" id="scrub" type="range" min="0" max="1439" step="5" aria-valuetext="">
+<div class="readout" aria-live="polite"><span class="swatch lg" id="rsw"></span><time class="big" id="rt"></time><span class="big" id="rv"></span><span class="faint" id="rp"></span></div></section>
+<aside class="stack"><section class="card"><h2>Moments</h2><ul class="moments" id="mom"></ul></section><section class="card" id="calcard"><div class="card-head"><h2>Calibrated lights</h2><span class="faint" id="calat"></span></div><div class="caltab" id="caltab" role="table"></div></section><section class="card"><div class="card-head"><h2>Profile</h2><code class="faint" id="pn"></code></div><dl class="params" id="params"></dl><p class="faint foot">Read-only. Change <code>config.json</code> and reload to compare.</p></section></aside></main>`;
+const charts = [];
+function render() {
+	const p = profiles[name];
+	document.getElementById("rooms").textContent = rooms[name];
+	document.getElementById("pn").textContent = name;
+	const ms = moments(p, sun);
+	const pts = (f) => Array.from({ length: 289 }, (_, i) => [i * 5, f(target(p, i * 5, sun))]);
+	const night = [{ from: 0, to: ms[0].at - 15, cls: "b-sleep" }, { from: p.bedtime, to: 1440, cls: "b-sleep" }];
+	const vlines = ms.map((m) => ({ at: m.at, label: m.label, short: m.short }));
+	const tip = (t) => {
+		const v = target(p, t, sun);
+		return `<b>${hhmm(t)}</b> · ${Math.round(v.brightnessPct)}% · ${fmtK(v.kelvin)} K`;
+	};
+	const onHover = (t) => t != null && set(Math.round(t / 5) * 5, false);
+	charts.length = 0;
+	charts.push(chart(document.getElementById("cb"), { height: 190, top: 36, yMin: 0, yMax: 100, yTicks: [0, 50, 100], axis: false, bands: night, vlines, label: "Brightness curve", series: [{ cls: "s-curve", pts: pts((v) => v.brightnessPct), area: true }, { cls: "s-sleep", pts: [[0, p.sleep.brightnessPct], [1440, p.sleep.brightnessPct]] }], tip, onHover }));
+	charts.push(chart(document.getElementById("ck"), { height: 170, top: 20, yMin: 2000, yMax: 6000, yTicks: [2000, 4000, 6000], fmtY: (v) => `${v / 1000}k`, bands: night, vlines: ms.map((m) => ({ at: m.at })), label: "Colour temperature curve", series: [{ cls: "s-curve", pts: pts((v) => v.kelvin) }, { cls: "s-sleep", pts: [[0, p.sleep.kelvin], [1440, p.sleep.kelvin]] }], tip, onHover }));
+	kstrip(document.getElementById("cs"), (t) => target(p, t, sun).kelvin);
+	document.getElementById("mom").innerHTML = ms.map((m) => `<li><span>${m.label}</span><span class="in"></span><time>${hhmm(m.at)}</time></li>`).join("");
+	document.getElementById("calcard").hidden = !cal[name].length;
+	const rows = [
+		["Colour range", `${fmtK(p.kelvin[0])}–${fmtK(p.kelvin[1])} K`, "kelvin"],
+		["Sunrise window", `${hhmm(p.sunrise.earliest)}–${hhmm(p.sunrise.latest)}`, "sunrise"],
+		["Sunset window", `${hhmm(p.sunset.earliest)}–${hhmm(p.sunset.latest)}`, "sunset"],
+		["Bedtime", hhmm(p.bedtime), "bedtime"],
+		["Evening dim", span(p.dimMinutes), "dimMinutes"],
+		["Evening level", `${p.eveningPct}%`, "eveningPct"],
+		["Sleep", `${p.sleep.brightnessPct}% · ${fmtK(p.sleep.kelvin)} K`, "sleep"],
+		["Warm on dim", p.warmOnDim ? "On" : "Off", "warmOnDim"],
+	];
+	document.getElementById("params").innerHTML = rows.map(([a, b, c]) => `<dt>${a}</dt><dd>${b}</dd><dd><code>${c}</code></dd>`).join("");
+	set(at, true);
+}
+function set(t, cursor) {
+	at = t;
+	const p = profiles[name];
+	const v = target(p, t, sun);
+	const s = document.getElementById("scrub");
+	s.value = t;
+	s.setAttribute("aria-valuetext", `${hhmm(t)}, ${Math.round(v.brightnessPct)} percent, ${Math.round(v.kelvin)} kelvin`);
+	document.getElementById("rsw").style.background = kelvinRGB(v.kelvin);
+	document.getElementById("rt").textContent = hhmm(t);
+	document.getElementById("rv").textContent = `${Math.round(v.brightnessPct)}% · ${fmtK(v.kelvin)} K`;
+	document.getElementById("rp").textContent = phase(p, sun, t);
+	document.getElementById("calat").textContent = `at ${hhmm(t)}`;
+	document.getElementById("caltab").innerHTML = `<span role="columnheader">Light</span><span role="columnheader">Offset</span><span role="columnheader">Gets</span>${cal[name].map(([n, o, caps]) => { const k = calibrated(v.kelvin, o, caps); return `<span role="cell">${n}</span><span role="cell" class="v">${signed(o)}</span><span role="cell" class="v"><span class="swatch" style="background:${kelvinRGB(k)}"></span>${fmtK(k)} K</span>`; }).join("")}`;
+	if (cursor) for (const c of charts) hover(c.el, t, null), c.el.querySelector(".cursor").setAttribute("visibility", "visible"), moveCursor(c.el, t);
+}
+function moveCursor(el, t) {
+	const c = el.querySelector(".cursor");
+	c.setAttribute("x1", el._x(t));
+	c.setAttribute("x2", el._x(t));
+	c.setAttribute("visibility", "visible");
+}
+document.getElementById("scrub").addEventListener("input", (e) => set(Number(e.target.value), true));
+document.getElementById("prof").addEventListener("change", (e) => { name = e.target.value; render(); });
+addEventListener("resize", () => set(at, true));
+render();
+</script>
+</body>
+</html>

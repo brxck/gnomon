@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · UI design v2</title>
+<link rel="stylesheet" href="gnomon.css">
+<body>
+<header class="bar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 12L5 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12 2v10" stroke="var(--warn)" stroke-width="2.2" stroke-linecap="round"/></svg>Gnomon</a><nav aria-label="Theme"><a href="?theme=light" id="tl">Light</a><a href="?theme=dark" id="td">Dark</a></nav></header>
+<main class="index">
+<div><h1>UI design mocks · v2</h1><p class="muted" style="max-width:64ch;margin-top:6px">Three screens: the live status page, the day timeline report and the curve preview, now with per-light colour calibration. Sample data is fictional. Every page follows the system light or dark setting; add <code>?theme=dark</code> or <code>?theme=light</code> to force one. Notes and the data each screen needs are in <code>NOTES.md</code>.</p></div>
+<h2>Status</h2>
+<div class="index-grid">
+<a class="card" href="status-midday.html"><img alt="" src="shots/status-midday-phone-light.png"><b>Midday</b><p>Everything following. Two lights pre-staged while off, two calibrated (◑).</p></a>
+<a class="card" href="status-evening.html"><img alt="" src="shots/status-evening-phone-light.png"><b>Evening</b><p>Evening dim, two lights held on brightness. Values and status in fixed columns.</p></a>
+<a class="card" href="status-mode.html"><img alt="" src="shots/status-mode-phone-light.png"><b>Room mode menu</b><p>Replaces the Sleep/Pause toggles: one button per room, a menu only when tapped.</p></a>
+<a class="card" href="status-sleep.html"><img alt="" src="shots/status-sleep-phone-light.png"><b>Sleep and paused</b><p>Bedroom in sleep, Kitchen paused. The mode shows in each room’s header.</p></a>
+<a class="card" href="status-sleep-all.html"><img alt="" src="shots/status-sleep-all-phone-light.png"><b>Sleep everywhere</b><p>The house-wide control, same component, with its menu open.</p></a>
+<a class="card" href="status-held.html"><img alt="" src="shots/status-held-phone-light.png"><b>Held light</b><p>Light sheet: curve against light, the hold, and calibration at zero.</p></a>
+<a class="card" href="status-offline.html"><img alt="" src="shots/status-offline-phone-light.png"><b>Offline</b><p>Broker lost, two lights offline with a kept hold, one never reported.</p></a>
+<a class="card" href="status-empty.html"><img alt="" src="shots/status-empty-phone-light.png"><b>Empty</b><p>First run with no lights configured.</p></a>
+</div>
+<h2>Calibration</h2>
+<div class="index-grid">
+<a class="card" href="status-calibrate.html"><img alt="" src="shots/status-calibrate-phone-light.png"><b>Calibrate a light</b><p>Runs cool, −150 K. Split swatch of curve and output, stepper, live send, reset to config.</p></a>
+<a class="card" href="status-calibrate.html?live=sending"><img alt="" src="shots/status-calibrate-sending-phone-light.png"><b>Sending</b><p>The in-flight state while a step is being sent.</p></a>
+<a class="card" href="status-calibrate-limit.html"><img alt="" src="shots/status-calibrate-limit-phone-light.png"><b>At the bulb limit</b><p>Sleep target is already the bulb’s warmest, so the correction is limited. Saved value differs from config.</p></a>
+<a class="card" href="status-match.html"><img alt="" src="shots/status-match-phone-light.png"><b>Match a room</b><p>Every Living room light side by side with its offset and a small stepper.</p></a>
+</div>
+<h2>Timeline report</h2>
+<div class="index-grid">
+<a class="card" href="timeline.html"><img alt="" src="shots/timeline-phone-light.png"><b>Full day</b><p>Per room and light: target against reported, holds, sleep, calibration, every marker.</p></a>
+<a class="card" href="timeline-problems.html"><img alt="" src="shots/timeline-problems-phone-light.png"><b>Only problems</b><p>Divergence, late reports, a replay diff and an invariant violation. Quiet lights fold away.</p></a>
+</div>
+<h2>Curve preview</h2>
+<div class="index-grid">
+<a class="card" href="curve.html"><img alt="" src="shots/curve-phone-light.png"><b>Today’s curve</b><p>Brightness and colour with moments, a scrubber, and what calibrated lights get at that time.</p></a>
+<a class="card" href="curve.html?profile=nursery&amp;t=1140"><img alt="" src="shots/curve-nursery-phone-light.png"><b>Another profile</b><p>Earlier bedtime and warm-on-dim, for comparing settings.</p></a>
+</div>
+</main>
+<script>
+const t = new URLSearchParams(location.search).get("theme");
+if (t) {
+	document.documentElement.dataset.theme = t;
+	for (const a of document.querySelectorAll("main a")) a.href += `${a.href.includes("?") ? "&" : "?"}theme=${t}`;
+	document.getElementById(t === "dark" ? "td" : "tl").setAttribute("aria-current", "page");
+}
+for (const img of document.querySelectorAll("img")) {
+	if (t === "dark") img.src = img.src.replace("-light.png", "-dark.png");
+	img.onerror = () => img.remove();
+}
+</script>
+</body>
+</html>
