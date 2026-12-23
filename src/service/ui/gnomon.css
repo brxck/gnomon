@@ -3056,3 +3056,287 @@ fieldset.jump {
 .mrow.plain {
 	grid-template-columns: minmax(0, 1fr) auto;
 }
+
+/* ---------- Status: a room's profile ---------- */
+.room-sub .odot {
+	margin-left: 2px;
+}
+
+/* ---------- Settings ---------- */
+.settings {
+	display: grid;
+	gap: 16px;
+	align-items: start;
+}
+.settings > * {
+	min-width: 0;
+}
+.issues {
+	margin: 6px 0 0;
+	padding-left: 18px;
+	font-size: 13px;
+}
+.remote + .remote {
+	border-top: 1px solid var(--line);
+	margin-top: 14px;
+	padding-top: 12px;
+}
+.card-head + .remote {
+	margin-top: 14px;
+}
+.card-head + .prow {
+	border-top: 0;
+	margin-top: 4px;
+}
+.remote-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.remote-head .ico {
+	width: 18px;
+	height: 18px;
+	color: var(--ink-2);
+	flex: none;
+}
+.remote-head h3 {
+	margin: 0;
+	flex: 1;
+	font-size: 15px;
+	text-transform: none;
+	letter-spacing: 0;
+	color: var(--ink);
+}
+.btns {
+	list-style: none;
+	padding: 0;
+	margin: 6px 0 0;
+}
+.btns button.brow {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 16px;
+	gap: 12px;
+	align-items: center;
+	width: 100%;
+	min-height: 48px;
+	padding: 6px 0;
+	border: 0;
+	border-top: 1px solid var(--line);
+	background: none;
+	font: inherit;
+	font-size: 14px;
+	text-align: left;
+	color: var(--ink);
+	cursor: pointer;
+}
+.btns li:first-child button.brow {
+	border-top: 0;
+}
+.brow b {
+	font-weight: 500;
+}
+.brow small {
+	display: block;
+	font-size: 12px;
+	color: var(--ink-3);
+}
+.brow code {
+	font-size: 12px;
+	color: var(--ink-2);
+	overflow-wrap: anywhere;
+}
+.brow .act {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.brow .act .ico {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	color: var(--ink-2);
+}
+.brow > .ico[data-k="chev"] {
+	transform: rotate(-90deg);
+	color: var(--ink-3);
+}
+.brow.none .act {
+	color: var(--ink-3);
+}
+.brow.over .act b::after {
+	content: "";
+	display: inline-block;
+	width: 6px;
+	height: 6px;
+	margin-left: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+	vertical-align: middle;
+}
+.add-row {
+	display: flex;
+	gap: 4px;
+	margin-top: 4px;
+}
+.add-row .btn.quiet {
+	margin-left: -8px;
+	gap: 4px;
+}
+.listening {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-top: 8px;
+	padding: 6px 6px 6px 12px;
+	border-radius: 10px;
+	background: var(--accent-wash);
+	font-size: 14px;
+}
+.listening > output {
+	flex: 1;
+}
+.listening .ico {
+	color: var(--accent);
+}
+.overrides {
+	list-style: none;
+	padding: 0;
+	margin: 8px 0 0;
+	font-size: 14px;
+}
+.overrides li {
+	display: flex;
+	gap: 8px;
+	align-items: baseline;
+	padding: 6px 0;
+	border-top: 1px solid var(--line);
+}
+.overrides li:first-child {
+	border-top: 0;
+}
+.overrides li > span:first-child {
+	flex: 1;
+}
+.overrides .faint {
+	font-size: 13px;
+}
+.overrides a {
+	display: grid;
+	place-items: center;
+	min-width: 32px;
+	align-self: center;
+	color: var(--ink-3);
+}
+.overrides a .ico {
+	transform: rotate(-90deg);
+}
+.export {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 14px;
+}
+.btn.quiet.danger-text {
+	color: var(--bad-ink);
+}
+.sheet-actions .btn.quiet.danger-text {
+	margin-left: -8px;
+}
+.adv summary {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	list-style: none;
+	cursor: pointer;
+	min-height: 32px;
+}
+.adv summary::-webkit-details-marker {
+	display: none;
+}
+.adv summary h2 {
+	margin: 0;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 700;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: var(--ink-2);
+}
+.settings .help + .faint {
+	margin-top: 8px;
+}
+.adv summary .faint {
+	flex: 1;
+	font-size: 13px;
+}
+.adv summary .ico {
+	color: var(--ink-3);
+	align-self: center;
+	transition: transform 0.2s;
+}
+.adv[open] summary .ico {
+	transform: rotate(180deg);
+}
+@media (min-width: 900px) {
+	.settings {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		grid-template-rows: auto auto auto 1fr;
+	}
+	.settings > .wide {
+		grid-column: 1 / -1;
+	}
+	.settings > :not(.remotes, .wide) {
+		grid-column: 1;
+	}
+	.settings > .remotes {
+		grid-column: 2;
+		grid-row: span 4;
+	}
+}
+
+/* ---------- The button sheet ---------- */
+.acts {
+	display: grid;
+	gap: 2px;
+	margin-top: 8px;
+}
+.acts label {
+	display: grid;
+	grid-template-columns: 18px 16px minmax(0, 1fr);
+	gap: 10px;
+	align-items: start;
+	padding: 8px 10px;
+	border-radius: 8px;
+	cursor: pointer;
+	font-size: 14px;
+}
+.acts label:has(input:checked) {
+	background: var(--surface-2);
+}
+.acts input {
+	accent-color: var(--accent);
+	width: 16px;
+	height: 16px;
+	margin: 2px 0 0;
+}
+.acts .ico {
+	margin-top: 2px;
+	color: var(--ink-2);
+}
+.acts .mi span {
+	display: block;
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--ink-2);
+}
+.bfields .mrow:first-child {
+	border-top: 0;
+}
+.bfields select {
+	max-width: 190px;
+}
+.bfields .seg button {
+	min-width: 56px;
+	justify-content: center;
+}

@@ -339,6 +339,31 @@ export function recent(
 			});
 		else grouped(e, icon, verb, e.sleep ? "Sleep target" : undefined);
 	}
+	// A room moved to another profile: one line per room, from its first
+	// light's entry.
+	function moved(e: Log) {
+		const profile = e.reasons.find((r) => r.startsWith("profile "));
+		if (!profile) return;
+		const room = roomOf(e.id);
+		const group = `${Math.floor(e.at / 60000)}|${room}|profile`;
+		if (items.at(-1)?.group === group) return;
+		const was = e.reasons.find((r) => r.startsWith("was "));
+		const c = e.command;
+		const to = [
+			c?.brightnessPct !== undefined ? pct(c.brightnessPct) : "",
+			c?.kelvin !== undefined ? K(c.kelvin) : "",
+		]
+			.filter(Boolean)
+			.join(" · ");
+		items.push({
+			key: keyOf(e),
+			at: e.at,
+			icon: "following",
+			text: `${room ? roomName(room) : e.id} now uses the ${profile.slice(8)} profile`,
+			why: [was, to && `lights moving to ${to}`].filter(Boolean).join(" · "),
+			group,
+		});
+	}
 	function other(e: Log, wasAsleep: boolean | undefined) {
 		const held = e.reasons
 			.filter((r) => r.endsWith(" manual") || r.endsWith(" inferred"))
@@ -372,6 +397,7 @@ export function recent(
 		const wasAsleep = sleeping.get(e.id);
 		sleeping.set(e.id, e.sleep);
 		if (e.event === "sent" && e.command) sent(e, e.command);
+		else if (e.event === "config") moved(e);
 		else other(e, wasAsleep);
 	}
 	return items

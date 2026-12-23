@@ -56,6 +56,16 @@ export type ConfigView = {
 	// Recent button presses per device, newest first.
 	seen: Record<string, { action: string; at: number }[]>;
 	changes: Change[];
+	// What stays in config.json, in brief. No location: the view needs no
+	// token, and the export, which has it, does.
+	house: {
+		located: boolean;
+		zoned: boolean;
+		lights: string[];
+		groups: string[];
+		recording: boolean;
+		verifiedModels: number;
+	};
 };
 
 export class Settings {
@@ -174,6 +184,14 @@ export class Settings {
 			seen: Object.fromEntries(seen),
 			// Listed even when set aside, so each can be reset on its own.
 			changes: changes(base, this.overlay),
+			house: {
+				located: c.latitude !== undefined && c.longitude !== undefined,
+				zoned: c.timezone !== undefined,
+				lights: Object.keys(c.lights),
+				groups: Object.keys(c.groups),
+				recording: c.recording !== undefined,
+				verifiedModels: c.verifiedModels.length,
+			},
 		};
 	}
 }

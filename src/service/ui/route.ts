@@ -1,4 +1,4 @@
-// Hash routes: #/status, #/timeline, #/curve. A sheet on the status page
+// Hash routes: #/status, #/timeline, #/curve, #/settings. A sheet on the status page
 // is part of the hash, so it can be linked to and survives a reload:
 // #/status/light/<id> and #/status/match/<room>.
 import { signal } from "@preact/signals";
@@ -8,7 +8,8 @@ export const routes = [
 	["timeline", "Timeline"],
 	["curve", "Curve"],
 ] as const;
-export type Route = (typeof routes)[number][0];
+// #/settings is reached from the Display menu, not the nav.
+export type Route = (typeof routes)[number][0] | "settings";
 export type Sheet =
 	| { kind: "light"; id: string }
 	| { kind: "match"; room: string }
@@ -24,7 +25,10 @@ function decode(s: string | undefined) {
 }
 export function parse(hash: string): { route: Route; sheet: Sheet } {
 	const [head, kind, arg] = hash.replace(/^#\/?/, "").split("/");
-	const route = routes.find(([k]) => k === head)?.[0] ?? "status";
+	const route: Route =
+		head === "settings"
+			? "settings"
+			: (routes.find(([k]) => k === head)?.[0] ?? "status");
 	const id = decode(arg);
 	const sheet: Sheet =
 		route !== "status" || !id

@@ -8,6 +8,7 @@ import { mainProfile } from "./format";
 import { applyDisplay, DisplayMenu, isNight } from "./mark";
 import { route, routes, sheet } from "./route";
 import { preview } from "./scrub";
+import { SettingsPage } from "./settings";
 import { Sheets } from "./sheet";
 import { StatusPage } from "./status";
 import { connect, createStore, type Store } from "./store";
@@ -47,7 +48,13 @@ function SunMark({ store }: { store: Store }) {
 	const title = up
 		? `Sun at ${Math.round(solar.azimuth)}°, ${Math.round(solar.elevation)}° up`
 		: "Sun below the horizon";
-	return <DisplayMenu {...solar} title={title} />;
+	return (
+		<DisplayMenu
+			{...solar}
+			title={title}
+			settings={route.value === "settings"}
+		/>
+	);
 }
 function App({ store, cal }: { store: Store; cal: Calibrator }) {
 	const current = route.value;
@@ -77,6 +84,8 @@ function App({ store, cal }: { store: Store; cal: Calibrator }) {
 				<StatusPage store={store} inert={modal} />
 			) : current === "timeline" ? (
 				<TimelinePage store={store} />
+			) : current === "settings" ? (
+				<SettingsPage store={store} />
 			) : (
 				<CurvePage store={store} />
 			)}
