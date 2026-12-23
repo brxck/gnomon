@@ -216,10 +216,7 @@ export function ProfileEditor(p: {
 		<section class="card pedit" id="pedit" aria-labelledby="pe-h">
 			<div class="card-head">
 				<h2 id="pe-h">Profile</h2>
-				<span class="faint">
-					<code>{name}</code>
-					{fromConfig ? " · config.json" : " · made here"}
-				</span>
+				<span class="faint">{fromConfig ? "config.json" : "made here"}</span>
 			</div>
 			{savedNote.value && !editing ? (
 				<p class="live" aria-live="polite">
@@ -286,34 +283,22 @@ function Foot(p: {
 	onChange: (next: Profile) => void;
 }) {
 	const over = differing(p.saved, p.base).length;
+	if (!over) return null;
 	return (
 		<div class="pfoot">
-			<p class="faint">
-				<span class="odot" aria-hidden="true" />{" "}
-				{p.fromConfig ? (
-					<>
-						Differs from <code>config.json</code>.
-					</>
-				) : (
-					"Differs from the defaults."
-				)}{" "}
-				Saved in Gnomon, not in the file.
-			</p>
-			{over ? (
-				<button
-					type="button"
-					class="btn quiet"
-					disabled={p.disabled}
-					onClick={() => {
-						let next = p.value;
-						for (const f of FIELDS) next = copyField(f, next, p.base);
-						p.onChange(next);
-					}}
-				>
-					<Icon k="reset" />
-					Reset all {over} to {p.fromConfig ? "config.json" : "defaults"}
-				</button>
-			) : null}
+			<button
+				type="button"
+				class="btn quiet"
+				disabled={p.disabled}
+				onClick={() => {
+					let next = p.value;
+					for (const f of FIELDS) next = copyField(f, next, p.base);
+					p.onChange(next);
+				}}
+			>
+				<Icon k="reset" />
+				Reset all {over} to {p.fromConfig ? "config.json" : "defaults"}
+			</button>
 		</div>
 	);
 }
@@ -470,7 +455,6 @@ function NameSheet(p: {
 	ok: string;
 	taken: string[];
 	from?: string[];
-	foot: string;
 	onSubmit: (name: string, from: string | null) => Promise<unknown>;
 	onClose: () => void;
 }) {
@@ -537,8 +521,7 @@ function NameSheet(p: {
 				</p>
 			) : (
 				<p class="faint foot" id="name-help">
-					Lower case letters, numbers and dashes. It’s the profile’s key in{" "}
-					<code>config.json</code>.
+					a–z, 0–9 and dashes
 				</p>
 			)}
 			{p.from ? (
@@ -557,7 +540,6 @@ function NameSheet(p: {
 					</select>
 				</label>
 			) : null}
-			{p.foot ? <p class="faint foot">{p.foot}</p> : null}
 			<div class="sheet-actions">
 				<button type="button" class="btn" onClick={p.onClose}>
 					Cancel
@@ -602,10 +584,6 @@ function DeleteSheet(p: {
 					`Can’t delete ${p.name} yet`,
 					`${n} room${n === 1 ? " uses" : "s use"} it`,
 				)}
-				<p class="help">
-					Give {n === 1 ? "this room" : "these rooms"} another profile first,
-					from the room’s menu on Status.
-				</p>
 				<ul class="match">
 					{p.rooms.map((r) => (
 						<li class="mrow plain" key={r}>
@@ -637,8 +615,8 @@ function DeleteSheet(p: {
 			{head(`Delete ${p.name}?`, "No rooms use it")}
 			<p class="help">
 				{p.fromConfig
-					? `${p.name} is in config.json. Deleting it here hides it from Gnomon; Reset in Settings brings it back.`
-					: `${p.name} was made here, so deleting it removes it for good.`}
+					? "Reset in Settings brings it back"
+					: "This can’t be undone"}
 			</p>
 			{error ? (
 				<p class="note warn">
@@ -698,12 +676,11 @@ export function ProfileSheets(p: {
 			<NameSheet
 				icon="plus"
 				title="New profile"
-				sub="A curve you can give to any room"
+				sub=""
 				start=""
 				ok="Create"
 				taken={p.names}
 				from={p.names}
-				foot="It opens here to edit. No room uses it until you pick it in a room’s menu on Status."
 				onSubmit={async (name, from) => {
 					await createProfile(name, from);
 					go(name);
@@ -716,11 +693,10 @@ export function ProfileSheets(p: {
 			<NameSheet
 				icon="copy"
 				title={`Duplicate ${p.name}`}
-				sub="A copy of every setting, saved values included"
+				sub=""
 				start={`${p.name}-copy`}
 				ok="Duplicate"
 				taken={p.names}
-				foot=""
 				onSubmit={async (name) => {
 					await createProfile(name, p.name);
 					go(name);
@@ -737,7 +713,6 @@ export function ProfileSheets(p: {
 				start={p.name}
 				ok="Rename"
 				taken={p.names.filter((n) => n !== p.name)}
-				foot={`Rooms on ${p.name} move to the new name with it.${p.fromConfig ? " The rename is saved in Gnomon and shows up in Export config." : ""}`}
 				onSubmit={async (name) => {
 					if (name !== p.name) await renameProfile(p.name, name);
 					go(name);

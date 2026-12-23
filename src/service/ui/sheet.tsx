@@ -168,7 +168,7 @@ export function Head(p: {
 			{p.icon}
 			<div>
 				<h2 id="sheet-h">{p.title}</h2>
-				<p class="faint">{p.sub}</p>
+				{p.sub ? <p class="faint">{p.sub}</p> : null}
 			</div>
 			<button
 				type="button"
