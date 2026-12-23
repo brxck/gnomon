@@ -6,6 +6,7 @@ import { calibrated } from "../core";
 //   bun run dev                      PORT (8080), DEV_TIME=21:15 to shift the clock
 //   kill -USR1 <pid>                 toggle the broker connection
 //   kill -USR2 <pid>                 toggle the kitchen lights' availability
+//   kill -WINCH <pid>                press a remote button nothing is bound to
 import { target } from "../curve";
 import { color, House, type Model, white } from "../sim/house";
 import { clock } from "./clock";
@@ -224,6 +225,17 @@ const press = (remote: string, action: string) =>
 	);
 setTimeout(() => press("desk_switch", "on"), 3000);
 setTimeout(() => press("living_room_remote", "brightness_up_click"), 4000);
+// SIGWINCH presses a button nothing is bound to, for pairing on Settings:
+// in turn, one on the living room remote and one on a remote not bound yet.
+let unbound = 0;
+process.on("SIGWINCH", () => {
+	const [remote, action] =
+		unbound++ % 2
+			? ["bedside_remote", "single"]
+			: ["living_room_remote", "brightness_down_click"];
+	press(remote, action);
+	process.stdout.write(`pressed ${remote} ${action}\n`);
+});
 
 process.on("SIGUSR1", () => {
 	connected = !connected;
