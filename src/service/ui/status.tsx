@@ -2,6 +2,7 @@
 // room cards with one row per light and its day strip, and Recent.
 import { type Signal, signal, useComputed } from "@preact/signals";
 import { setMode } from "./api";
+import { setRoomProfile } from "./config";
 import { bars, curveAt, marks, previewOf, sunAt } from "./day";
 import {
 	clockTime,
@@ -25,6 +26,7 @@ import {
 } from "./format";
 import { Horizon } from "./horizon";
 import { Banner, Icon, ModeControl, openMenu, St, Swatch } from "./parts";
+import { picked } from "./profile";
 import { openSheet, sheet } from "./route";
 import { PreviewBar, preview, Scrubber } from "./scrub";
 import type { Store } from "./store";
@@ -32,6 +34,78 @@ import { Axis, DayStrip, sunBars } from "./strip";
 import { Ticking } from "./tick";
 
 const failure = signal<string | null>(null);
+
+// config.json's profile for a room: the one saved with a change from the
+// page, or else the one it has now.
+function configuredProfile(store: Store, room: string, now: string) {
+	const rooms = store.settings.value.rooms;
+	return Object.hasOwn(rooms, room) ? rooms[room] : now;
+}
+async function pickProfile(store: Store, room: string, name: string) {
+	const r = store.rooms.get(room);
+	if (!r) return;
+	try {
+		await store.optimistic(r, { profile: name }, async () => {
+			await setRoomProfile(room, name);
+			return undefined;
+		});
+		failure.value = null;
+	} catch (e) {
+		failure.value = `Couldn’t give ${roomName(room)} the ${name} profile${e instanceof Error ? ` (${e.message.toLowerCase()})` : ""}.`;
+	}
+}
+// The room menu's Profile section: each profile as a radio item with its
+// colour range and bedtime, then a way to the Curve page.
+function ProfileItems(p: { store: Store; room: string; current: string }) {
+	const { store, room, current } = p;
+	const configured = configuredProfile(store, room, current);
+	return (
+		<>
+			<hr />
+			<p class="menu-h">Profile</p>
+			{Object.entries(store.profiles.value).map(([name, v]) => (
+				<button
+					type="button"
+					key={name}
+					role="menuitemradio"
+					class="prof-item"
+					aria-checked={name === current}
+					onClick={() => {
+						openMenu.value = null;
+						if (name !== current) void pickProfile(store, room, name);
+					}}
+				>
+					<span />
+					<span class="mi">
+						<b>{name}</b>
+						<span>
+							{fmtK(v.kelvin[0])}–{fmtK(v.kelvin[1])} K · bed{" "}
+							{v.bedtime === 1440 ? "24:00" : hhmm(v.bedtime)}
+							{name === configured ? " · config.json" : ""}
+						</span>
+					</span>
+					{name === current ? <Icon k="check" /> : <span />}
+				</button>
+			))}
+			<button
+				type="button"
+				role="menuitem"
+				onClick={() => {
+					openMenu.value = null;
+					picked.value = current;
+					location.hash = "#/curve";
+				}}
+			>
+				<Icon k="edit" />
+				<span class="mi">
+					<b>Edit profiles…</b>
+					<span>On the Curve page</span>
+				</span>
+				<span />
+			</button>
+		</>
+	);
+}
 
 async function pick(store: Store, mode: Mode, room?: string) {
 	const r = room ? store.rooms.get(room) : undefined;
@@ -372,7 +446,19 @@ function RoomSub({
 	const room = store.rooms.get(id)?.value;
 	if (!room) return null;
 	const ls = lights.flatMap((l) => store.lights.get(l)?.value ?? []);
-	return <p class="room-sub">{roomSummary(room, ls, store.offset.value)}</p>;
+	const over = configuredProfile(store, id, room.profile) !== room.profile;
+	return (
+		<p class="room-sub">
+			{roomSummary(room, ls, store.offset.value)} ·{" "}
+			<span title="Profile">{room.profile}</span>
+			{over ? (
+				<>
+					{" "}
+					<span class="odot" title="Differs from config.json" />
+				</>
+			) : null}
+		</p>
+	);
 }
 function RoomCard({
 	store,
@@ -411,25 +497,28 @@ function RoomCard({
 					]}
 					onPick={(m) => void pick(store, m, id)}
 					extra={
-						colour >= 2 ? (
-							<>
-								<hr />
-								<button
-									type="button"
-									role="menuitem"
-									onClick={() => {
-										openMenu.value = null;
-										openSheet({ kind: "match", room: id });
-									}}
-								>
-									<Icon k="tune" />
-									<span class="mi">
-										<b>Match colours…</b>
-										<span>Calibrate these lights side by side</span>
-									</span>
-								</button>
-							</>
-						) : null
+						<>
+							<ProfileItems store={store} room={id} current={room.profile} />
+							{colour >= 2 ? (
+								<>
+									<hr />
+									<button
+										type="button"
+										role="menuitem"
+										onClick={() => {
+											openMenu.value = null;
+											openSheet({ kind: "match", room: id });
+										}}
+									>
+										<Icon k="tune" />
+										<span class="mi">
+											<b>Match colours…</b>
+											<span>Calibrate these lights side by side</span>
+										</span>
+									</button>
+								</>
+							) : null}
+						</>
 					}
 				/>
 			</div>

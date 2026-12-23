@@ -48,7 +48,10 @@ const edits = new Settings(
 		longitude: -0.1,
 		timezone: "Europe/London",
 		verifiedModels: ["Hue White Ambiance"],
-		profiles: { day: {} },
+		profiles: {
+			day: {},
+			reading: { kelvin: [2400, 4000], bedtime: 1320, eveningPct: 35 },
+		},
 		rooms: {
 			living_room: { profile: "day" },
 			kitchen: { profile: "day" },
