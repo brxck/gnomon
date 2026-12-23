@@ -1243,8 +1243,14 @@ time {
 	.light .st {
 		grid-area: st;
 	}
+	/* The detail wraps in its own column rather than being cut off */
 	.light .st-more {
 		grid-area: more;
+		white-space: normal;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
 	}
 	.sheet {
 		left: auto;
