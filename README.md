@@ -1,55 +1,51 @@
 # Gnomon
 
-Gnomon is an early TypeScript project for a standalone Bun lighting service.
-It aims to keep lights adapting through the day while giving a button press
-priority and leaving manual changes alone until the light turns off.
+Gnomon keeps your lights in step with the day. Colour temperature follows
+the height of the sun where you live: cool and bright around midday, warm
+after sunset. Brightness follows your room's schedule, easing down in the
+evening towards bedtime.
 
-This first version runs in simulation. Live Zigbee2MQTT and Home Assistant
-WebSocket adapters, presence handling and a service entry point are future work.
-No Home Assistant custom component is planned.
+It's a small service that talks to Zigbee2MQTT over MQTT. There's no hub
+plugin and no cloud.
 
-## Try it
+## What it does
 
-Run `bun install --frozen-lockfile`, `bun run check` and `bun test`.
-The fictional tower in test/core.test.ts shows the config and timeline API.
+- **Follows the sun.** Gnomon computes sunrise, sunset and solar elevation
+  daily from your location, so the curve shifts with the seasons.
+- **Respects your hand.** If you change a light with a remote, a switch or
+  an app, Gnomon holds that setting until the light is turned off. Changing
+  brightness leaves colour on the curve, and changing colour leaves
+  brightness on it.
+- **Never turns lights on.** Automatic updates never change power. Lights
+  that support it are pre-set while off, so they come on at the right colour.
+- **Puts presses first.** Button presses go out ahead of curve updates, and
+  sends are paced so the Zigbee network isn't flooded.
+- **Calibrates bulbs.** Give a light that runs warm or cool a fixed offset,
+  so all the lights in a room match.
+- **Has a sleep mode** for each room or the whole house, plus pause switches
+  that show up in Home Assistant through MQTT discovery.
 
-## How it works
+## Quick start
 
-- src/curve takes local minutes since midnight and finite sunrise and sunset
-  minutes supplied by the caller. Apply offsets before clamping. For polar
-  day supply 0 and 1440, for polar night supply 720 twice. The default bounds
-  keep at least four hours of daylight. The temperature blends a solar
-  parabola with a tanh ramp. Brightness rises around dawn and dims over
-  three hours to 20% by 23:00. Reducing light exposure matters even with
-  warm bulbs. These defaults are adjustable, with no medical claims.
-  A room sleep switch selects a separate target. Manual axes take precedence.
-- src/core/config.ts validates profiles, rooms, model capabilities, groups
-  and buttons. Resolve a group button once for a single power publish and
-  use member reports for individual adaptation. Only enable execute_if_off
-  for verified models. A staged command means colour temperature with
-  color_options.execute_if_off enabled. Adaptive writes must omit power
-  and use a transport that preserves the off state.
-- Start each light with initial and feed in retained reports. Overrides
-  are in memory and cannot be reconstructed from a retained value alone.
-  Use milliseconds on one clock for events, report observation time,
-  transitions and optional override TTL. Normalize HA context to a user ID
-  only for user calls. HA executes its own calls. Remote actions produce
-  commands. Reports alone never imply intent.
-- Keep the reasons and commands returned on every pass. Update one Queue
-  per coordinator with each light's latest decision. Feed sent events back
-  at dispatch. Each axis records the request and its matching report.
-  Allow transition time, report latency and 30 seconds before correcting
-  an unexplained mismatch. Off reports release manual control. Unavailability
-  preserves it.
-- src/sim schedules a single bulb per scenario. A separate queue test
-  exercises multiple lights. A user action gets the next available slot
-  ahead of drift, FIFO among users. A busy bulb can ignore that first
-  attempt. A later pass retries after the known transition. Convergence
-  assumes stable targets, continued ticks and eventual delivery.
+```sh
+bun install --frozen-lockfile
+MQTT_URL=mqtt://localhost bun src/service/main.ts config.json
+```
+
+You need Bun, an MQTT 5 broker and Zigbee2MQTT. Set `latitude`,
+`longitude` and `timezone` in `config.json`, and list your rooms, lights,
+groups and remotes. [docs/guide.md](docs/guide.md) covers configuration,
+holds, calibration, recording and replay.
+
+## Development
+
+`bun test` runs the suite against a simulated house with a virtual clock,
+including randomised runs that check that lights never turn on by themselves,
+manual changes stick, and lights reach their target.
 
 ## License
 
-MIT. See NOTICE for the Adaptive Lighting curve attribution.
+MIT. See [LICENSE](LICENSE).
 
 ## MQTT controller
 

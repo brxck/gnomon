@@ -31,17 +31,22 @@ function solar(
 		lat = latitude * rad;
 	const angle =
 		cos(90.833 * rad) / (cos(lat) * cos(decl)) - tan(lat) * tan(decl);
-	if (angle <= -1) return { sunrise: 0, sunset: 1440 };
-	if (angle >= 1) return { sunrise: 720, sunset: 720 };
 	const noon = 720 - 4 * longitude - equation,
-		half = (4 * acos(angle)) / rad;
+		half = (4 * acos(Math.max(-1, Math.min(1, angle)))) / rad;
 	function local(minutes: number) {
 		const utc = day + minutes * 60000;
 		// Pick the solar cycle on this civil date across the date line.
 		const shift = Math.round((720 - noon - offset(utc)) / 1440);
 		return Math.round(minutes + shift * 1440 + offset(utc + shift * 86400000));
 	}
-	return { sunrise: local(noon - half), sunset: local(noon + half) };
+	const geometry = {
+		noon: local(noon),
+		base: sin(lat) * sin(decl),
+		amplitude: cos(lat) * cos(decl),
+	};
+	if (angle <= -1) return { sunrise: 0, sunset: 1440, geometry };
+	if (angle >= 1) return { sunrise: 720, sunset: 720, geometry };
+	return { sunrise: local(noon - half), sunset: local(noon + half), geometry };
 }
 
 export function clock(

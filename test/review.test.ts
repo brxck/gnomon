@@ -8,7 +8,7 @@ import { settled } from "../src/sim/scenario";
 const ids = ["l1", "l2", "l3", "l4", "l5", "l6"];
 const cfg = config.parse({
 	profiles: { day: {} },
-	rooms: { a: { profile: "day", sleepEntity: "a" } },
+	rooms: { a: { profile: "day" } },
 	lights: Object.fromEntries(
 		ids.map((id) => [
 			id,
@@ -90,7 +90,7 @@ test("a hold restored at startup is released when the first report is OFF", () =
 	expect(c.states.get("l1")?.overrides).toEqual({});
 });
 
-test("an HA colour pick holds the colour instead of reverting it", () => {
+test("an external colour pick holds the colour instead of reverting it", () => {
 	const { c, sent, mqtt, flush } = harness();
 	mqtt(
 		10,
@@ -136,14 +136,14 @@ test("a dimmer press bound directly to the group is not reverted", () => {
 			remotes: {},
 		}),
 		(topic, value, retain) =>
-			h.mqtt.publish(topic, value, { retain, context: "self" }),
+			h.mqtt.publish(topic, value, { retain, local: true }),
 		() => h.clock.now,
 		720,
 		{ sunrise: 360, sunset: 1080 },
 		() => {},
 	);
 	h.mqtt.subscribe("#", (p) => {
-		if (p.context !== "self" || !p.topic.endsWith("/set"))
+		if (!p.local || !p.topic.endsWith("/set"))
 			c.receive(p.topic, p.payload, p.retain);
 	});
 	const pump = () => {

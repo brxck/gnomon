@@ -1,9 +1,0 @@
-Gnomon
-
-The solar position parabola and scaled tanh fit in src/curve/index.ts
-are based on Adaptive Lighting by the Adaptive Lighting contributors.
-https://github.com/basnijholt/adaptive-lighting
-Apache License, Version 2.0 (see Apache-2.0.txt).
-
-Gnomon implements the maths in TypeScript, normalizes ramp endpoints,
-blends the temperature curves and adds a bedtime brightness ramp.
