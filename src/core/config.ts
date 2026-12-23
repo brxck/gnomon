@@ -3,14 +3,24 @@ import { profile, range, values } from "../curve";
 
 export const offsetK = z.number().min(-1700).max(7300);
 const id = z.string().min(1);
-export const capabilities = z.strictObject({
-	kelvin: range,
-	colourModes: z.array(z.enum(["ct", "xy", "hs", "brightness"])).nonempty(),
-	miredStep: z.number().positive(),
-	brightnessStep: z.number().positive(),
-	execute_if_off: z.boolean().default(false),
-	reportLatencyMs: z.number().nonnegative(),
-});
+export const capabilities = z
+	.strictObject({
+		kelvin: range,
+		colourModes: z.array(z.enum(["ct", "xy", "hs", "brightness"])).nonempty(),
+		ctVia: z.enum(["ct", "xy"]).optional(),
+		miredStep: z.number().positive(),
+		brightnessStep: z.number().positive(),
+		execute_if_off: z.boolean().default(false),
+		reportLatencyMs: z.number().nonnegative(),
+	})
+	.refine((c) => c.ctVia !== "xy" || c.colourModes.includes("xy"), {
+		path: ["ctVia"],
+		message: "ctVia xy requires xy in colourModes",
+	})
+	.refine((c) => c.ctVia !== "xy" || c.kelvin[0] >= 1667, {
+		path: ["kelvin"],
+		message: "ctVia xy requires a minimum of 1667 K",
+	});
 export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 export const config = z

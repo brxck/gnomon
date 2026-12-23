@@ -1,6 +1,7 @@
 import { type Command, type Event, initial, reduce, type State } from "../core";
-import type { Config } from "../core/config";
+import type { Caps, Config } from "../core/config";
 import { Bucket, Queue } from "../core/queue";
+import { kelvinToXy, xyToKelvin } from "../core/xy";
 import { clamp, type Sun, type Values } from "../curve";
 import { History } from "./history";
 import { logger } from "./logger";
@@ -15,7 +16,25 @@ function decode(p: Record<string, unknown>) {
 		v.kelvin = 1e6 / p["color_temp"];
 	return v;
 }
-function encode(c: Command) {
+function reading(p: Record<string, unknown>, caps?: Caps) {
+	const v = decode(p),
+		color = p["color"];
+	if (caps?.ctVia !== "xy" || p["color_mode"] !== "xy") return v;
+	delete v.kelvin;
+	if (
+		color &&
+		typeof color === "object" &&
+		"x" in color &&
+		"y" in color &&
+		typeof color.x === "number" &&
+		typeof color.y === "number"
+	) {
+		const kelvin = xyToKelvin({ x: color.x, y: color.y });
+		return { ...v, kelvin, offLocus: kelvin === undefined };
+	}
+	return v;
+}
+function encode(c: Command, caps?: Caps) {
 	return {
 		...(c.power !== undefined
 			? { state: c.power ? "ON" : "OFF" }
@@ -26,7 +45,11 @@ function encode(c: Command) {
 			? { brightness: Math.round(c.brightnessPct * 2.54) }
 			: {}),
 		...(c.stage ? { color_options: { execute_if_off: true } } : {}),
-		...(c.kelvin ? { color_temp: Math.round(1e6 / c.kelvin) } : {}),
+		...(c.kelvin
+			? caps?.ctVia === "xy"
+				? { color: kelvinToXy(clamp(c.kelvin, ...caps.kelvin)) }
+				: { color_temp: Math.round(1e6 / c.kelvin) }
+			: {}),
 		transition: c.transition / 1000,
 	};
 }
@@ -427,7 +450,7 @@ export class Controller {
 						...(typeof p["color_mode"] === "string"
 							? { mode: p["color_mode"] }
 							: {}),
-						...decode(p),
+						...reading(p, this.states.get(id)?.caps),
 					},
 				});
 			}
@@ -446,6 +469,11 @@ export class Controller {
 			const item = q.pop(now);
 			if (!item) continue;
 			const { id, command } = item;
+			const caps = this.states.get(id)?.caps;
+			const compatible = (member: string) =>
+				!command.kelvin ||
+				JSON.stringify(encode(command, caps)) ===
+					JSON.stringify(encode(command, this.states.get(member)?.caps));
 			let topic = id,
 				members = [id];
 			if (command.user && command.power !== undefined) {
@@ -453,6 +481,7 @@ export class Controller {
 					(g) =>
 						g.lights[0] === id &&
 						(!this.inventory || this.verifiedGroups.has(g.topic)) &&
+						g.lights.every(compatible) &&
 						q.takeMatchingUsers(g.lights.slice(1), command),
 				);
 				if (group) {
@@ -464,6 +493,7 @@ export class Controller {
 					(g) =>
 						this.verifiedGroups.has(g.topic) &&
 						g.lights.includes(id) &&
+						g.lights.every(compatible) &&
 						g.lights.every((m) => {
 							const state = this.states.get(m);
 							return (
@@ -482,7 +512,7 @@ export class Controller {
 					members = group.lights;
 				}
 			}
-			this.publish(`${root + topic}/set`, encode(command));
+			this.publish(`${root + topic}/set`, encode(command, caps));
 			for (const member of members) {
 				q.update(member);
 				this.pass(member, { type: "sent", command });

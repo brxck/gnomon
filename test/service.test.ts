@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { axes } from "../src/core";
+import { axes, close } from "../src/core";
 import { config } from "../src/core/config";
 import { Controller } from "../src/service/controller";
 import { color, House, white } from "../src/sim/house";
@@ -7,7 +7,12 @@ import { converge, fuzz, invariants, settled } from "../src/sim/scenario";
 
 function start(h: House, stage = false, offset = 0) {
 	const cfg = config.parse({
-		verifiedModels: ["Hue White Ambiance"],
+		verifiedModels: [
+			"Hue White Ambiance",
+			...([...h.bulbs.values()].some((b) => b.caps.ctVia === "xy")
+				? ["Hue Color"]
+				: []),
+		],
 		profiles: { day: {} },
 		rooms: {
 			a: { profile: "day" },
@@ -23,6 +28,7 @@ function start(h: House, stage = false, offset = 0) {
 					capabilities: {
 						kelvin: b.caps.kelvin,
 						colourModes: b.caps.colourModes,
+						ctVia: b.caps.ctVia,
 						miredStep: 1,
 						brightnessStep: 1,
 						reportLatencyMs: b.caps.reportLatencyMs,
@@ -317,4 +323,65 @@ test("pre-stage applies calibration while off", () => {
 	expect(b.value.on).toBeFalse();
 	expect(b.value.kelvin).toBeGreaterThan(2250);
 	expect(b.value.kelvin).toBeLessThan(2350);
+});
+
+import { capabilities } from "../src/core/config";
+import { kelvinToXy, xyToKelvin } from "../src/core/xy";
+
+test("xy whites round trip and require xy support", () => {
+	for (let k = 2000; k <= 6500; k++) {
+		expect(Math.abs((xyToKelvin(kelvinToXy(k)) ?? 0) - k)).toBeLessThan(3);
+	}
+	const caps = capabilities.parse({
+		kelvin: [2000, 6500],
+		colourModes: ["ct"],
+		brightnessStep: 1,
+		miredStep: 1,
+		reportLatencyMs: 100,
+	});
+	expect(() => capabilities.parse({ ...caps, ctVia: "xy" })).toThrow(
+		"requires xy",
+	);
+});
+test("xy strip stages calibrated white, follows daylight and holds hand-set red", () => {
+	const h = new House();
+	const b = h.light(
+		"lamp",
+		{ ...color, colourModes: ["xy"], ctVia: "xy", mode: "xy" },
+		false,
+	);
+	const { c } = start(h, true, 150);
+	h.run(500);
+	const state = () => c.states.get("lamp");
+	expect(b.value.on).toBeFalse();
+	expect(
+		h.attempts.some(
+			(a) =>
+				a.set.color && a.set.color_options?.execute_if_off && !a.set.color_temp,
+		),
+	).toBeTrue();
+	expect(b.value.kelvin).toBeCloseTo(state()?.desired.kelvin ?? 0, -1);
+	h.mqtt.publish("zigbee2mqtt/lamp/set", { state: "ON" });
+	h.at(2000, () => c.tick(720)).run(35000);
+	expect(state()?.confirmed?.kelvin).toBeGreaterThan(3000);
+	const daylight = state();
+	expect(
+		daylight &&
+			close(
+				daylight.caps,
+				"kelvin",
+				daylight.confirmed?.kelvin,
+				daylight.desired.kelvin,
+			),
+	).toBeTrue();
+	expect(state()?.overrides.kelvin).toBeUndefined();
+	h.mqtt.publish("zigbee2mqtt/lamp", {
+		state: "ON",
+		color_mode: "xy",
+		color: { x: 0.68, y: 0.31 },
+		color_temp: 250,
+	});
+	h.run(35500);
+	expect(state()?.overrides.kelvin?.source).toBe("report");
+	expect(state()?.confirmed?.kelvin).toBeUndefined();
 });

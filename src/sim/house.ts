@@ -95,16 +95,22 @@ export const color: Model = {
 	kelvin: [2000, 6500],
 	colourModes: ["ct", "xy", "hs"],
 };
+
+import { kelvinToXy, xyToKelvin } from "../core/xy";
 export type SetLight = {
+	color?: { x: number; y: number } | { hue: number; saturation: number };
 	state?: "ON" | "OFF";
 	brightness?: number;
 	color_temp?: number;
 	transition?: number;
 	color_options?: { execute_if_off: boolean };
 };
+function setKelvin(set: SetLight) {
+	if (set.color && "x" in set.color) return xyToKelvin(set.color);
+	return set.color_temp ? 1e6 / set.color_temp : undefined;
+}
 export type Reading = SetLight & {
 	color_mode: Model["mode"];
-	color?: { x: number; y: number } | { hue: number; saturation: number };
 };
 const root = "zigbee2mqtt/";
 export class House {
@@ -180,7 +186,7 @@ export class House {
 				else
 					reading.color =
 						m.mode === "xy"
-							? { x: 0.53 - 0.22 * t, y: 0.41 - 0.08 * t }
+							? kelvinToXy(k)
 							: { hue: 30 + 15 * t, saturation: 75 * (1 - t) };
 				this.mqtt.publish(root + name, reading);
 			},
@@ -231,7 +237,7 @@ export class House {
 				stage: !set.state,
 				power: set.state ? set.state === "ON" : undefined,
 				brightnessPct: set.brightness ? set.brightness / 2.54 : undefined,
-				kelvin: set.color_temp ? 1e6 / set.color_temp : undefined,
+				kelvin: setKelvin(set),
 				transition: 1000 * (set.transition ?? 0),
 			});
 		}

@@ -10,7 +10,7 @@ export type Command = Patch & {
 	stage?: boolean;
 };
 export const graceMs = 30000;
-type Report = Patch & { mode?: string; on: boolean };
+type Report = Patch & { mode?: string; offLocus?: boolean; on: boolean };
 export function calibrated(
 	k: number,
 	offsetK: number,
@@ -105,6 +105,13 @@ export function close(c: Caps, a: Axis, x: number | undefined, y: number) {
 			: Math.abs(x - y) <= c.brightnessStep / 2 + 1e-6)
 	);
 }
+function manualColour(c: Caps, prior: Report | undefined, next: Report) {
+	if (c.ctVia === "xy" && next.mode === "xy")
+		return next.offLocus && !prior?.offLocus;
+	return (
+		(next.mode === "xy" || next.mode === "hs") && prior?.mode !== next.mode
+	);
+}
 export function reduce(previous: State, e: Event, now: number) {
 	const s: State = {
 		...previous,
@@ -176,9 +183,7 @@ export function reduce(previous: State, e: Event, now: number) {
 					const prior = previous.confirmed?.[a],
 						next = e.value[a];
 					const modeChange =
-						a === "kelvin" &&
-						(e.value.mode === "xy" || e.value.mode === "hs") &&
-						previous.confirmed?.mode !== e.value.mode;
+						a === "kelvin" && manualColour(c, previous.confirmed, e.value);
 					const changed =
 						prior !== undefined &&
 						next !== undefined &&
@@ -288,7 +293,10 @@ export function reduce(previous: State, e: Event, now: number) {
 			reasons.push(`${a} manual`);
 			continue;
 		}
-		if (a === "kelvin" ? !c.colourModes.includes("ct") : stage) continue;
+		if (
+			a === "kelvin" ? c.ctVia !== "xy" && !c.colourModes.includes("ct") : stage
+		)
+			continue;
 		if (e.type === "calibrate" && a === "kelvin") {
 			cmd.kelvin = s.desired.kelvin;
 			continue;
