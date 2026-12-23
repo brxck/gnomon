@@ -1,0 +1,504 @@
+// Settings saved from the web UI, as an overlay over config.json. The
+// overlay holds only what changed. Merged over the file, the result must
+// pass the same `config` schema as the file itself. Pure: no I/O.
+import { z } from "zod";
+import { type Profile, profile } from "../curve";
+import { type Binding, binding, type Config, config } from "./config";
+
+const id = z.string().min(1);
+// A name given to a profile in the UI. It's the key in config.json.
+export const profileName = z
+	.string()
+	.max(40, "Use at most 40 characters")
+	.regex(/^[a-z0-9][a-z0-9-]*$/, "Use lower case letters, numbers and dashes");
+export const overlay = z.strictObject({
+	// Changed fields by profile name, and whole profiles made in the UI.
+	profiles: z.record(id, z.record(z.string(), z.unknown())).optional(),
+	// config.json profile name -> its name now.
+	renamed: z.record(id, id).optional(),
+	// config.json profiles deleted in the UI.
+	deleted: z.array(id).optional(),
+	rooms: z.record(id, z.strictObject({ profile: id })).optional(),
+	holdTtlMs: z.number().positive().optional(),
+	// null removes a button that config.json binds.
+	remotes: z.record(id, z.record(id, binding.nullable())).optional(),
+});
+export type Overlay = z.infer<typeof overlay>;
+type Raw = Record<string, unknown>;
+// config.json as read, and as parsed with the schema's defaults.
+export type Base = { raw: Raw; config: Config };
+export type Issue = { path: string; message: string };
+
+// An edit that can't be made, with why, field by field.
+export class Refused extends Error {
+	constructor(
+		readonly issues: Issue[],
+		readonly status = 400,
+	) {
+		super(issues.map((i) => i.message).join("; "));
+	}
+}
+export const isRecord = (v: unknown): v is Raw =>
+	typeof v === "object" && v !== null && !Array.isArray(v);
+const record = (v: unknown): Raw => (isRecord(v) ? v : {});
+export function equal(a: unknown, b: unknown): boolean {
+	if (Array.isArray(a) && Array.isArray(b))
+		return a.length === b.length && a.every((x, i) => equal(x, b[i]));
+	if (isRecord(a) && isRecord(b)) {
+		const keys = Object.keys(a);
+		return (
+			keys.length === Object.keys(b).length &&
+			keys.every((k) => Object.hasOwn(b, k) && equal(a[k], b[k]))
+		);
+	}
+	return a === b;
+}
+export function issues(error: z.ZodError, prefix: string[] = []): Issue[] {
+	return error.issues.map((i) => ({
+		path: [...prefix, ...i.path.map(String)].join("."),
+		message: i.message,
+	}));
+}
+export const defaults = (): Profile => profile.parse({});
+
+// The overlay over config.json, in the file's own shape: keys the file
+// leaves to schema defaults stay out unless the overlay sets them.
+export function merge(file: Raw, o: Overlay): Raw {
+	const out = structuredClone(file);
+	const profiles = { ...record(out["profiles"]) };
+	const rooms = Object.fromEntries(
+		Object.entries(record(out["rooms"])).map(([k, v]) => [k, { ...record(v) }]),
+	);
+	for (const name of o.deleted ?? []) delete profiles[name];
+	// Renames move together, so a chain (b to c, then a to b) works.
+	const moves = Object.entries(o.renamed ?? {}).filter(([from]) =>
+		Object.hasOwn(profiles, from),
+	);
+	const moved = new Map(moves.map(([from]) => [from, profiles[from]]));
+	for (const [from] of moves) delete profiles[from];
+	for (const [from, to] of moves) {
+		if (Object.hasOwn(profiles, to))
+			throw new Refused(
+				[
+					{
+						path: `profiles.${to}`,
+						message: `config.json has a profile called ${to}, and ${from} was renamed to it`,
+					},
+				],
+				409,
+			);
+		profiles[to] = moved.get(from);
+	}
+	const renamed = new Map(moves);
+	for (const r of Object.values(rooms)) {
+		const p = r["profile"];
+		if (typeof p === "string") r["profile"] = renamed.get(p) ?? p;
+	}
+	for (const [name, patch] of Object.entries(o.profiles ?? {})) {
+		const into = record(profiles[name]);
+		const next: Raw = { ...into };
+		for (const [k, v] of Object.entries(patch))
+			next[k] =
+				isRecord(v) && isRecord(into[k])
+					? { ...record(into[k]), ...v }
+					: structuredClone(v);
+		profiles[name] = next;
+	}
+	// Rooms come from config.json; the overlay only picks their profile.
+	for (const [k, r] of Object.entries(o.rooms ?? {}))
+		if (rooms[k]) rooms[k] = { ...rooms[k], profile: r.profile };
+	out["profiles"] = profiles;
+	out["rooms"] = rooms;
+	if (o.holdTtlMs !== undefined) out["holdTtlMs"] = o.holdTtlMs;
+	if (o.remotes) {
+		const remotes = Object.fromEntries(
+			Object.entries(record(out["remotes"])).map(([k, v]) => [
+				k,
+				{ ...record(v) },
+			]),
+		);
+		for (const [r, buttons] of Object.entries(o.remotes))
+			for (const [b, action] of Object.entries(buttons)) {
+				const into = (remotes[r] ??= {});
+				if (action === null) delete into[b];
+				else into[b] = structuredClone(action);
+			}
+		out["remotes"] = remotes;
+	}
+	return out;
+}
+export type Resolved =
+	| { ok: true; config: Config; raw: Raw }
+	| { ok: false; issues: Issue[] };
+// Merge and check against the full schema, "Unknown binding" included.
+export function resolve(file: Raw, o: Overlay): Resolved {
+	let raw: Raw;
+	try {
+		raw = merge(file, o);
+	} catch (error) {
+		if (error instanceof Refused) return { ok: false, issues: error.issues };
+		throw error;
+	}
+	const result = config.safeParse(raw);
+	return result.success
+		? { ok: true, config: result.data, raw }
+		: { ok: false, issues: issues(result.error) };
+}
+
+// The config.json profile a profile came from, or null if made in the UI.
+export function origin(base: Base, o: Overlay, name: string) {
+	for (const [from, to] of Object.entries(o.renamed ?? {}))
+		if (to === name && Object.hasOwn(base.config.profiles, from)) return from;
+	return Object.hasOwn(base.config.profiles, name) &&
+		!Object.hasOwn(o.renamed ?? {}, name) &&
+		!(o.deleted ?? []).includes(name)
+		? name
+		: null;
+}
+// What a profile's values are compared with: config.json's, or the schema
+// defaults for a profile made in the UI.
+export function baseline(base: Base, o: Overlay, name: string): Profile {
+	const from = origin(base, o, name);
+	return (from && base.config.profiles[from]) || defaults();
+}
+// The profile config.json gives a room, under its name now.
+export function configured(base: Base, o: Overlay, room: string) {
+	const p = base.config.rooms[room]?.profile;
+	if (!p || (o.deleted ?? []).includes(p)) return null;
+	return o.renamed?.[p] ?? p;
+}
+// Leaf by leaf, what `next` changes from `prev`. Arrays are leaves.
+function diff(next: Raw, prev: Raw): Raw {
+	const out: Raw = {};
+	for (const [k, v] of Object.entries(next)) {
+		const p = prev[k];
+		if (isRecord(v) && isRecord(p)) {
+			const d = diff(v, p);
+			if (Object.keys(d).length) out[k] = d;
+		} else if (!equal(v, p)) out[k] = v;
+	}
+	return out;
+}
+export function leaves(patch: Raw, prefix = ""): string[] {
+	return Object.entries(patch).flatMap(([k, v]) =>
+		isRecord(v) ? leaves(v, `${prefix}${k}.`) : [`${prefix}${k}`],
+	);
+}
+const notFound = (path: string, what: string) =>
+	new Refused(
+		[{ path, message: `No ${what} called ${path.split(".").at(-1)}` }],
+		404,
+	);
+function profileOf(merged: Config, name: string) {
+	if (!Object.hasOwn(merged.profiles, name))
+		throw notFound(`profiles.${name}`, "profile");
+	return merged.profiles[name] ?? defaults();
+}
+function freeName(merged: Config, name: string, path = "name") {
+	const result = profileName.safeParse(name);
+	if (!result.success) throw new Refused(issues(result.error, [path]));
+	if (Object.hasOwn(merged.profiles, name))
+		throw new Refused([{ path, message: `${name} is taken` }], 409);
+}
+const without = <T>(map: Record<string, T> | undefined, key: string) => {
+	const out = { ...map };
+	delete out[key];
+	return Object.keys(out).length ? out : undefined;
+};
+// Drop empty parts, so an overlay with nothing in it is {}.
+function tidy(o: Overlay): Overlay {
+	const out: Overlay = {};
+	if (o.profiles && Object.keys(o.profiles).length) out.profiles = o.profiles;
+	if (o.renamed && Object.keys(o.renamed).length) out.renamed = o.renamed;
+	if (o.deleted?.length) out.deleted = o.deleted;
+	if (o.rooms && Object.keys(o.rooms).length) out.rooms = o.rooms;
+	if (o.holdTtlMs !== undefined) out.holdTtlMs = o.holdTtlMs;
+	const remotes = Object.entries(o.remotes ?? {}).filter(
+		([, b]) => Object.keys(b).length,
+	);
+	if (remotes.length) out.remotes = Object.fromEntries(remotes);
+	return out;
+}
+function setProfiles(o: Overlay, profiles: Overlay["profiles"]): Overlay {
+	return tidy({ ...o, profiles: profiles ?? {} });
+}
+
+// The edits. Each takes the overlay and returns the next one, or throws
+// Refused. The caller checks the result with resolve().
+
+// Save a profile's values. Only what differs from its baseline is kept.
+export function putProfile(
+	base: Base,
+	o: Overlay,
+	merged: Config,
+	name: string,
+	values: Profile,
+): Overlay {
+	profileOf(merged, name);
+	const patch = diff(values, baseline(base, o, name));
+	const profiles = { ...o.profiles };
+	if (origin(base, o, name) && !Object.keys(patch).length)
+		delete profiles[name];
+	else profiles[name] = patch;
+	return setProfiles(o, profiles);
+}
+// A new profile from the schema defaults, or a copy of another's values.
+export function createProfile(
+	o: Overlay,
+	merged: Config,
+	name: string,
+	from: string | null = null,
+): Overlay {
+	freeName(merged, name);
+	const values = from === null ? defaults() : profileOf(merged, from);
+	// A free name has no config.json profile under it, so it starts from
+	// the schema defaults.
+	return setProfiles(o, { ...o.profiles, [name]: diff(values, defaults()) });
+}
+// Rooms on the profile move to the new name with it.
+export function renameProfile(
+	base: Base,
+	o: Overlay,
+	merged: Config,
+	name: string,
+	to: string,
+): Overlay {
+	profileOf(merged, name);
+	freeName(merged, to);
+	const from = origin(base, o, name);
+	const renamed = { ...o.renamed };
+	if (from !== null) {
+		if (from === to) delete renamed[from];
+		else renamed[from] = to;
+	}
+	const profiles = { ...o.profiles };
+	const patch = profiles[name];
+	delete profiles[name];
+	if (patch) profiles[to] = patch;
+	const rooms = Object.fromEntries(
+		Object.entries(o.rooms ?? {}).map(([k, r]) => [
+			k,
+			r.profile === name ? { profile: to } : r,
+		]),
+	);
+	return setProfiles({ ...o, renamed, rooms }, profiles);
+}
+// Refused while a room uses it: every room needs a profile.
+export function deleteProfile(
+	base: Base,
+	o: Overlay,
+	merged: Config,
+	name: string,
+): Overlay {
+	profileOf(merged, name);
+	const using = Object.entries(merged.rooms)
+		.filter(([, r]) => r.profile === name)
+		.map(([k]) => k);
+	if (using.length)
+		throw new Refused(
+			[{ path: `profiles.${name}`, message: `Used by ${using.join(", ")}` }],
+			409,
+		);
+	const from = origin(base, o, name);
+	const next: Overlay = { ...o };
+	if (from !== null) {
+		next.renamed = without(o.renamed, from) ?? {};
+		next.deleted = [...new Set([...(o.deleted ?? []), from])];
+	}
+	const profiles = { ...o.profiles };
+	delete profiles[name];
+	return setProfiles(next, profiles);
+}
+export function setRoom(
+	base: Base,
+	o: Overlay,
+	merged: Config,
+	room: string,
+	name: string,
+): Overlay {
+	if (!Object.hasOwn(merged.rooms, room))
+		throw notFound(`rooms.${room}`, "room");
+	if (!Object.hasOwn(merged.profiles, name))
+		throw new Refused([
+			{ path: `rooms.${room}.profile`, message: `No profile called ${name}` },
+		]);
+	const rooms = { ...o.rooms };
+	if (configured(base, o, room) === name) delete rooms[room];
+	else rooms[room] = { profile: name };
+	return tidy({ ...o, rooms });
+}
+export function setHoldTtl(base: Base, o: Overlay, ms: number): Overlay {
+	const next: Overlay = { ...o, holdTtlMs: ms };
+	if (ms === base.config.holdTtlMs) delete next.holdTtlMs;
+	return tidy(next);
+}
+export function putRemote(
+	base: Base,
+	o: Overlay,
+	remote: string,
+	button: string,
+	action: Binding,
+): Overlay {
+	const buttons = { ...o.remotes?.[remote] };
+	if (equal(base.config.remotes[remote]?.[button], action))
+		delete buttons[button];
+	else buttons[button] = action;
+	return tidy({ ...o, remotes: { ...o.remotes, [remote]: buttons } });
+}
+export function deleteRemote(
+	base: Base,
+	o: Overlay,
+	merged: Config,
+	remote: string,
+	button: string,
+): Overlay {
+	if (!merged.remotes[remote]?.[button])
+		throw notFound(`remotes.${remote}.${button}`, "button");
+	const buttons = { ...o.remotes?.[remote] };
+	if (base.config.remotes[remote]?.[button]) buttons[button] = null;
+	else delete buttons[button];
+	return tidy({ ...o, remotes: { ...o.remotes, [remote]: buttons } });
+}
+// Undo one change, by its key as listed in changes(), or all of them.
+export function reset(
+	base: Base,
+	o: Overlay,
+	merged: Config,
+	key: string[],
+): Overlay {
+	const [kind, a, b, ...rest] = key;
+	const missing = () => notFound(key.join("."), "change");
+	if (kind === undefined) return {};
+	if (kind === "holdTtlMs" && a === undefined) {
+		const next = { ...o };
+		delete next.holdTtlMs;
+		return tidy(next);
+	}
+	if (kind === "rooms" && a !== undefined && b === undefined)
+		return tidy({ ...o, rooms: without(o.rooms, a) ?? {} });
+	if (kind === "remotes" && a !== undefined && rest.length === 0) {
+		if (b === undefined)
+			return tidy({ ...o, remotes: without(o.remotes, a) ?? {} });
+		const buttons = without(o.remotes?.[a], b) ?? {};
+		return tidy({ ...o, remotes: { ...o.remotes, [a]: buttons } });
+	}
+	if (kind === "profiles" && a !== undefined) {
+		if (!Object.hasOwn(merged.profiles, a)) throw missing();
+		const made = origin(base, o, a) === null;
+		const profiles = { ...o.profiles };
+		if (b === undefined) {
+			if (made) profiles[a] = {};
+			else delete profiles[a];
+			return setProfiles(o, profiles);
+		}
+		// One field, such as bedtime or sunrise.earliest.
+		const patch = structuredClone(profiles[a] ?? {});
+		const inner = rest[0];
+		if (inner === undefined) delete patch[b];
+		else {
+			const group = { ...record(patch[b]) };
+			delete group[inner];
+			if (Object.keys(group).length) patch[b] = group;
+			else delete patch[b];
+		}
+		if (!made && !Object.keys(patch).length) delete profiles[a];
+		else profiles[a] = patch;
+		return setProfiles(o, profiles);
+	}
+	if (kind === "renamed" && a !== undefined && b === undefined) {
+		const to = o.renamed?.[a];
+		if (to === undefined) throw missing();
+		if (Object.hasOwn(merged.profiles, a))
+			throw new Refused([{ path: "name", message: `${a} is taken` }], 409);
+		const profiles = { ...o.profiles };
+		const patch = profiles[to];
+		delete profiles[to];
+		if (patch) profiles[a] = patch;
+		const rooms = Object.fromEntries(
+			Object.entries(o.rooms ?? {}).map(([k, r]) => [
+				k,
+				r.profile === to ? { profile: a } : r,
+			]),
+		);
+		return setProfiles(
+			{ ...o, renamed: without(o.renamed, a) ?? {}, rooms },
+			profiles,
+		);
+	}
+	if (kind === "deleted" && a !== undefined && b === undefined) {
+		if (!(o.deleted ?? []).includes(a)) throw missing();
+		if (Object.hasOwn(merged.profiles, a))
+			throw new Refused([{ path: "name", message: `${a} is taken` }], 409);
+		return tidy({ ...o, deleted: (o.deleted ?? []).filter((d) => d !== a) });
+	}
+	throw missing();
+}
+
+// Every change in the overlay, with the key that resets it.
+export type Change =
+	| {
+			key: string[];
+			kind: "profile";
+			profile: string;
+			made: boolean;
+			fields: string[];
+	  }
+	| { key: string[]; kind: "renamed"; from: string; to: string }
+	| { key: string[]; kind: "deleted"; profile: string }
+	| {
+			key: string[];
+			kind: "room";
+			room: string;
+			profile: string;
+			was: string | null;
+	  }
+	| { key: string[]; kind: "holdTtlMs"; value: number; was: number }
+	| {
+			key: string[];
+			kind: "remote";
+			remote: string;
+			button: string;
+			action: Binding | null;
+			was: Binding | null;
+	  };
+export function changes(base: Base, o: Overlay): Change[] {
+	const out: Change[] = [];
+	for (const [from, to] of Object.entries(o.renamed ?? {}))
+		out.push({ key: ["renamed", from], kind: "renamed", from, to });
+	for (const name of o.deleted ?? [])
+		out.push({ key: ["deleted", name], kind: "deleted", profile: name });
+	for (const [name, patch] of Object.entries(o.profiles ?? {}))
+		out.push({
+			key: ["profiles", name],
+			kind: "profile",
+			profile: name,
+			made: origin(base, o, name) === null,
+			fields: leaves(patch),
+		});
+	for (const [room, r] of Object.entries(o.rooms ?? {}))
+		out.push({
+			key: ["rooms", room],
+			kind: "room",
+			room,
+			profile: r.profile,
+			was: configured(base, o, room),
+		});
+	if (o.holdTtlMs !== undefined)
+		out.push({
+			key: ["holdTtlMs"],
+			kind: "holdTtlMs",
+			value: o.holdTtlMs,
+			was: base.config.holdTtlMs,
+		});
+	for (const [remote, buttons] of Object.entries(o.remotes ?? {}))
+		for (const [button, action] of Object.entries(buttons))
+			out.push({
+				key: ["remotes", remote, button],
+				kind: "remote",
+				remote,
+				button,
+				action,
+				was: base.config.remotes[remote]?.[button] ?? null,
+			});
+	return out;
+}
