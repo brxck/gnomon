@@ -46,6 +46,7 @@ export function privacy() {
 					if ("group" in a) a.group = hash(a.group);
 				}
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
+			if (h.saved.vias) h.saved.vias = keys(h.saved.vias);
 			h.saved.lights = keys(h.saved.lights);
 			for (const l of Object.values(h.saved.lights))
 				for (const hold of [l.brightnessPct, l.kelvin])
@@ -59,7 +60,7 @@ export function privacy() {
 			const f = structuredClone(source),
 				i = f.input;
 			if (i.type === "mode" && i.room) i.room = hash(i.room);
-			if (i.type === "calibrate") i.light = hash(i.light);
+			if ("light" in i) i.light = hash(i.light);
 			for (const d of f.decisions) d.id = hash(d.id);
 			if (i.type === "mqtt") {
 				const [prefix, id = "", op] = i.topic.split("/");

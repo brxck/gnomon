@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { axes, type State } from "../core";
-import { capabilities } from "../core/config";
+import { capabilities, ctVia } from "../core/config";
 import { clamp, position, profile, type Sun, target, values } from "../curve";
 import type { Controller } from "./controller";
 import { lightHistory } from "./history";
@@ -37,6 +37,8 @@ const light = z.object({
 	caps: capabilities,
 	cctOffsetK: n,
 	cctOffsetKConfig: n,
+	// Config's white mode; caps.ctVia is the one in use.
+	ctViaConfig: ctVia,
 	saved: bool,
 	calibrationLimited: bool,
 	status: z.enum([
@@ -295,6 +297,7 @@ export function snapshot(
 					caps: s.caps,
 					cctOffsetK: s.cctOffsetK,
 					cctOffsetKConfig: config.cctOffsetK ?? 0,
+					ctViaConfig: config.capabilities.ctVia ?? "ct",
 					saved: c.offsets.has(id),
 					calibrationLimited:
 						!s.overrides.kelvin &&

@@ -93,6 +93,12 @@ kelvin range (minimum 1667 K). The default is native `"ct"`. Calibration
 and history stay in kelvin. A reported colour far from the white curve
 triggers the usual manual colour hold.
 
+The light sheet's White via colour switch sets the same thing at runtime,
+for lights with `"xy"` in `colourModes` and a minimum of at least 1667 K.
+Config's `ctVia` is the default. A different choice is saved in the state
+file and takes precedence; switching back to config's value removes it.
+Either way, the current colour target is re-sent in the new mode at once.
+
 Discovery publishes switches for pause, sleep, sleep_ZONE and adapt_ZONE.
 Send ON or OFF to gnomon/KEY/set. Global sleep applies in addition to room
 sleep. Pause and disabled adaptation leave explicit remote commands active.
@@ -141,6 +147,9 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   to set every room. Modes are `following`, `sleep` and `paused`.
 - `PUT /api/calibration` and the legacy `/calibration` accept 25 K steps,
   capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config value.
+- `PUT /api/white` takes `{"light":"Lamp","ctVia":"xy"}` or `"ct"` and
+  answers with the light record. `caps.ctVia` is the mode in use and
+  `ctViaConfig` is config's. `"xy"` is refused for lights that can't take it.
 
 ### Working on the page
 

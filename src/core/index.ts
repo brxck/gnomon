@@ -1,5 +1,5 @@
 import { clamp, type Profile, type Sun, target, type Values } from "../curve";
-import type { Caps } from "./config";
+import type { Caps, CtVia } from "./config";
 export const axes = ["brightnessPct", "kelvin"] as const;
 type Axis = keyof Values;
 type Patch = { [K in Axis]?: number | undefined };
@@ -22,6 +22,8 @@ export function calibrated(
 }
 export type Event =
 	| { type: "calibrate"; cctOffsetK: number }
+	// Send white as colour temperature or as xy from now on.
+	| { type: "via"; ctVia: CtVia }
 	| { type: "tick"; minute: number; sun: Sun }
 	| { type: "report"; value: Report; at: number }
 	| { type: "availability"; available: boolean }
@@ -112,11 +114,16 @@ function manualColour(c: Caps, prior: Report | undefined, next: Report) {
 		(next.mode === "xy" || next.mode === "hs") && prior?.mode !== next.mode
 	);
 }
+// A new offset or white mode re-sends the colour target straight away.
+const resends = (e: Event) => e.type === "calibrate" || e.type === "via";
+const capsAfter = (caps: Caps, e: Event): Caps =>
+	e.type === "via" ? { ...caps, ctVia: e.ctVia } : caps;
 export function reduce(previous: State, e: Event, now: number) {
 	const s: State = {
 		...previous,
 		claims: { ...previous.claims },
 		overrides: { ...previous.overrides },
+		caps: capsAfter(previous.caps, e),
 	};
 	const c = s.caps;
 	const reasons: string[] = [];
@@ -130,6 +137,9 @@ export function reduce(previous: State, e: Event, now: number) {
 	switch (e.type) {
 		case "calibrate":
 			s.cctOffsetK = e.cctOffsetK;
+			break;
+		case "via":
+			// Set with the state above, so the checks below use it.
 			break;
 		case "availability":
 			if (!e.available) s.offlineAt ??= now;
@@ -288,6 +298,7 @@ export function reduce(previous: State, e: Event, now: number) {
 	const stage = !s.confirmed.on;
 	if (stage && !c.execute_if_off) return done("off");
 	const cmd: Command = { user: false, transition: stage ? 0 : 500, stage };
+	const resend = resends(e);
 	for (const a of axes) {
 		if (s.overrides[a]) {
 			reasons.push(`${a} manual`);
@@ -297,7 +308,7 @@ export function reduce(previous: State, e: Event, now: number) {
 			a === "kelvin" ? c.ctVia !== "xy" && !c.colourModes.includes("ct") : stage
 		)
 			continue;
-		if (e.type === "calibrate" && a === "kelvin") {
+		if (resend && a === "kelvin") {
 			cmd.kelvin = s.desired.kelvin;
 			continue;
 		}
@@ -321,7 +332,7 @@ export function reduce(previous: State, e: Event, now: number) {
 	}
 	if (axes.every((a) => cmd[a] === undefined)) return done("hold");
 	const last = s.commanded;
-	if (e.type !== "calibrate" && last && now < last.when + last.asked.transition)
+	if (!resend && last && now < last.when + last.asked.transition)
 		return done("transition");
 	return done(stage ? "pre-stage" : "drift", cmd);
 }

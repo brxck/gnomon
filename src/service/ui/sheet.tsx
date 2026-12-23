@@ -8,6 +8,7 @@ import { lastSent } from "./calibrate";
 import {
 	calibrated,
 	calibrationLimit,
+	canWhiteViaColour,
 	clockSeconds,
 	clockTime,
 	fmtK,
@@ -391,6 +392,7 @@ function Calibration(p: {
 					Reset to {signed(cfg)}
 				</button>
 			</div>
+			<WhiteVia store={p.store} cal={cal} l={l} />
 			{p.peers > 1 ? (
 				<a
 					class="more-link"
@@ -401,6 +403,40 @@ function Calibration(p: {
 				</a>
 			) : null}
 		</section>
+	);
+}
+
+// Send white as an xy colour instead of a colour temperature. Only for
+// lights that can take it; config's ctVia is the default.
+export function WhiteVia(p: { store: Store; cal: Calibrator; l: Light }) {
+	const { l, cal } = p;
+	if (!canWhiteViaColour(l)) return null;
+	const on = cal.whiteOn(l);
+	const w = cal.white(l.id).value;
+	return (
+		<div class="via">
+			<button
+				type="button"
+				role="switch"
+				aria-checked={on}
+				disabled={p.store.offline.value}
+				onClick={() => cal.setWhite(l.id, on ? "ct" : "xy")}
+			>
+				<span class="mi">
+					<b>White via colour</b>
+					<span>For strips whose white looks off</span>
+				</span>
+				<span class={`box${on ? " on" : ""}`} aria-hidden="true">
+					{on ? <Icon k="check" /> : null}
+				</span>
+			</button>
+			{w.phase === "error" ? (
+				<p class="live" aria-live="polite">
+					<Icon k="bad" />
+					<span>Couldn’t save ({w.error})</span>
+				</p>
+			) : null}
+		</div>
 	);
 }
 

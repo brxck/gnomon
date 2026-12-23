@@ -2,7 +2,7 @@
 // keeps the value the user last chose; writes are coalesced so a held
 // button or a dragged slider sends a few per second at most.
 import { type Signal, signal } from "@preact/signals";
-import { resetCalibration, setCalibration } from "./api";
+import { resetCalibration, setCalibration, setWhiteVia } from "./api";
 import { coalesce } from "./coalesce";
 import type { Light } from "./format";
 import type { Store } from "./store";
@@ -27,6 +27,14 @@ const IDLE: Cal = {
 	failed: null,
 	at: 0,
 };
+type CtVia = "ct" | "xy";
+// A White via colour write: the choice until the service has it.
+type White = {
+	want: CtVia | null;
+	phase: "idle" | "sending" | "error";
+	error: string;
+};
+const WHITE_IDLE: White = { want: null, phase: "idle", error: "" };
 
 // The last light written from a room, for "Floor lamp sent 2 s ago".
 export const lastSent = signal<{ id: string; at: number } | null>(null);
@@ -39,6 +47,15 @@ export function createCalibrator(store: Store) {
 		if (!s) {
 			s = signal(IDLE);
 			cals.set(id, s);
+		}
+		return s;
+	}
+	const whites = new Map<string, Signal<White>>();
+	function white(id: string) {
+		let s = whites.get(id);
+		if (!s) {
+			s = signal(WHITE_IDLE);
+			whites.set(id, s);
 		}
 		return s;
 	}
@@ -106,10 +123,35 @@ export function createCalibrator(store: Store) {
 			cal(id).value = { ...c, phase: "sending" };
 			writer(id).push(c.failed);
 		},
+		white,
+		// White via colour: on as the light has it, or as the user chose.
+		whiteOn(l: Light) {
+			return (white(l.id).value.want ?? l.caps.ctVia ?? "ct") === "xy";
+		},
+		async setWhite(id: string, value: CtVia) {
+			const w = white(id);
+			w.value = { want: value, phase: "sending", error: "" };
+			try {
+				const result = await setWhiteVia(id, value);
+				const light = store.lights.get(id);
+				if (light) light.value = result;
+				// A newer choice is still on its way; leave it sending.
+				if (w.peek().want === value) w.value = WHITE_IDLE;
+			} catch (e) {
+				if (w.peek().want !== value) return;
+				w.value = {
+					want: null,
+					phase: "error",
+					error: e instanceof Error ? e.message.toLowerCase() : "no answer",
+				};
+			}
+		},
 		// Forget choices once nothing is on its way, so the sheets show the
 		// service's values next time.
 		forget() {
 			for (const [id, c] of cals) if (!writers.get(id)?.pending) c.value = IDLE;
+			for (const w of whites.values())
+				if (w.peek().phase === "error") w.value = WHITE_IDLE;
 		},
 	};
 }
