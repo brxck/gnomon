@@ -2,6 +2,7 @@
 // the remotes' buttons, what's been saved here with Export config and Reset
 // everything, and what stays in config.json.
 import { signal } from "@preact/signals";
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Binding } from "../../core/config";
 import { WriteError } from "./api";
@@ -507,18 +508,25 @@ function ConfigOnly({ view }: { view: ConfigView }) {
 }
 
 // A − + pair for the button sheet.
+// A null value is left as it is; either button starts it from start.
 function Step(p: {
 	label: string;
-	hint?: string;
-	value: number;
+	hint?: ComponentChildren;
+	value: number | null;
+	start?: number;
 	text: string;
 	min: number;
 	max: number;
 	step: number;
 	onChange: (v: number) => void;
 }) {
+	const v = p.value;
 	const to = (d: 1 | -1) =>
-		p.onChange(Math.max(p.min, Math.min(p.max, p.value + d * p.step)));
+		p.onChange(
+			v === null
+				? (p.start ?? p.min)
+				: Math.max(p.min, Math.min(p.max, v + d * p.step)),
+		);
 	return (
 		<div class="mrow prow">
 			<span class="name">
@@ -533,7 +541,7 @@ function Step(p: {
 					type="button"
 					class="btn sq"
 					aria-label={`${p.label}, less`}
-					disabled={p.value <= p.min}
+					disabled={v !== null && v <= p.min}
 					onClick={() => to(-1)}
 				>
 					<Icon k="minus" />
@@ -542,7 +550,7 @@ function Step(p: {
 					type="button"
 					class="btn sq"
 					aria-label={`${p.label}, more`}
-					disabled={p.value >= p.max}
+					disabled={v !== null && v >= p.max}
 					onClick={() => to(1)}
 				>
 					<Icon k="plus" />
@@ -572,6 +580,15 @@ function Pick(p: {
 				))}
 			</select>
 		</label>
+	);
+}
+// "Leave as is" under a set value, while the other one is set too.
+function asIs(v: number | null, other: number | null, clear: () => void) {
+	if (v === null || other === null) return undefined;
+	return (
+		<button type="button" class="btn quiet inline" onClick={clear}>
+			Leave as is
+		</button>
 	);
 }
 // The fields for the chosen action.
@@ -637,8 +654,12 @@ function Fields(p: {
 					{light}
 					<Step
 						label="Brightness"
+						hint={asIs(d.brightnessPct, d.kelvin, () =>
+							set({ brightnessPct: null }),
+						)}
 						value={d.brightnessPct}
-						text={`${d.brightnessPct}%`}
+						start={50}
+						text={d.brightnessPct === null ? "As is" : `${d.brightnessPct}%`}
 						min={1}
 						max={100}
 						step={5}
@@ -646,8 +667,10 @@ function Fields(p: {
 					/>
 					<Step
 						label="Colour"
+						hint={asIs(d.kelvin, d.brightnessPct, () => set({ kelvin: null }))}
 						value={d.kelvin}
-						text={`${fmtK(d.kelvin)} K`}
+						start={2700}
+						text={d.kelvin === null ? "As is" : `${fmtK(d.kelvin)} K`}
 						min={1000}
 						max={10000}
 						step={100}

@@ -3252,6 +3252,15 @@ fieldset.jump {
 }
 .adv summary h2 {
 	margin: 0;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 700;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: var(--ink-2);
+}
+.settings .help + .faint {
+	margin-top: 8px;
 }
 .adv summary .faint {
 	flex: 1;

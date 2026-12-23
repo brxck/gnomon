@@ -55,8 +55,9 @@ export type Draft = {
 	step: number;
 	repeatMs: number | null;
 	power: boolean;
-	brightnessPct: number;
-	kelvin: number;
+	// Set a light: null leaves that one as it is. One of them is needed.
+	brightnessPct: number | null;
+	kelvin: number | null;
 };
 export function draftOf(
 	b: Binding | null,
@@ -69,7 +70,7 @@ export function draftOf(
 		repeatMs: null,
 		power: true,
 		brightnessPct: 50,
-		kelvin: 2700,
+		kelvin: null,
 	};
 	if (!b) return d;
 	if ("room" in b) return { ...d, room: b.room };
@@ -79,8 +80,8 @@ export function draftOf(
 		return {
 			...d,
 			light: b.light,
-			brightnessPct: b.set.brightnessPct ?? d.brightnessPct,
-			kelvin: b.set.kelvin ?? d.kelvin,
+			brightnessPct: b.set.brightnessPct ?? null,
+			kelvin: b.set.kelvin ?? null,
 		};
 	return { ...d, light: b.light, step: b.step, repeatMs: b.repeatMs ?? null };
 }
@@ -97,7 +98,12 @@ export function bindingOf(d: Draft): Binding | null {
 		case "set":
 			return {
 				light: d.light,
-				set: { brightnessPct: d.brightnessPct, kelvin: d.kelvin },
+				set: {
+					...(d.brightnessPct === null
+						? {}
+						: { brightnessPct: d.brightnessPct }),
+					...(d.kelvin === null ? {} : { kelvin: d.kelvin }),
+				},
 			};
 		case "step":
 			return d.repeatMs === null
