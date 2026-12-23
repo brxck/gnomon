@@ -223,7 +223,7 @@ export function morning(kind) {
 		},
 		held: {
 			kind: "waking",
-			more: `${left} min to ${hhmm(wake.at)} · 1 light held`,
+			more: `${left} min to ${hhmm(wake.at)} · 1 held`,
 			progress: (M - S) / wake.rampMinutes,
 		},
 		blend: { kind: "blend", more: `into the curve · ${E - M} min` },

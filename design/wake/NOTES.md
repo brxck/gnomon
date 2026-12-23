@@ -52,7 +52,7 @@ is the simulator's fictional house, and 07:00 is only an example time.
   - The calibration note says the offset applies to wake colours too.
 - **Held mid-ramp.** The light shows Held, in violet, on the axis that was
   changed. On colour lights, colour keeps waking, as holds work today. The
-  line says "1 light held".
+  line says "1 held".
 - **Skipped (already lit).** No banner. The wake line shows "skipped · Ceiling
   on", and Recent has "Bedroom wake skipped", with the reason and the next
   wake.
