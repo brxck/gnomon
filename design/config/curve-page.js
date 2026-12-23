@@ -141,7 +141,7 @@ function profileMenu() {
 	const del = rs.length
 		? `<button role="menuitem" aria-disabled="true">${ico("trash")}<span class="mi"><b>Delete ${esc(name)}</b><span>Used by ${esc(rs.join(", "))}</span></span><span></span></button>`
 		: `<button role="menuitem" class="danger">${ico("trash")}<span class="mi"><b>Delete ${esc(name)}</b><span>No rooms use it</span></span><span></span></button>`;
-	return `<div class="menu" role="menu" id="menu-prof"${menuOpen ? "" : " hidden"}><a role="menuitem" href="curve.html?s=new${q ? `&${q.slice(1)}` : ""}">${icon("plus")}<span class="mi"><b>New profile</b><span>From the defaults or a copy</span></span><span></span></a><a role="menuitem" href="curve.html?s=duplicate${q ? `&${q.slice(1)}` : ""}">${ico("copy")}<span class="mi"><b>Duplicate ${esc(name)}</b><span>Same settings, new name</span></span><span></span></a><a role="menuitem" href="curve.html?s=rename${q ? `&${q.slice(1)}` : ""}">${ico("edit")}<span class="mi"><b>Rename ${esc(name)}</b><span>Its rooms follow the new name</span></span><span></span></a><hr>${del}</div>`;
+	return `<div class="menu" role="menu" id="menu-prof"${menuOpen ? "" : " hidden"}><a role="menuitem" href="curve.html?s=new${q ? `&${q.slice(1)}` : ""}">${icon("plus")}<span class="mi"><b>New profile</b></span><span></span></a><a role="menuitem" href="curve.html?s=duplicate${q ? `&${q.slice(1)}` : ""}">${ico("copy")}<span class="mi"><b>Duplicate ${esc(name)}</b></span><span></span></a><a role="menuitem" href="curve.html?s=rename${q ? `&${q.slice(1)}` : ""}">${ico("edit")}<span class="mi"><b>Rename ${esc(name)}</b><span>Rooms follow it</span></span><span></span></a><hr>${del}</div>`;
 }
 
 function editor() {

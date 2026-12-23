@@ -65,8 +65,13 @@ groups are made up too.
 ## Curve page: edit a profile
 
 - The Profile card moves up, under the chart. On desktop it's the top of the
-  right column. Every setting is a row: name, a hint or its default, the
-  value and a control.
+  right column. Every setting is a row: name, its default when it differs,
+  the value and a control.
+- **Description lines.** Most settings have none. A setting gets one only
+  when it adds what the name doesn't, such as a unit, a range or a
+  non-obvious effect ("Sun height", "18:00–24:00", "Ends at bedtime"), and
+  only in a few words that fit one line at 390 px. A line that restates the
+  name is dropped.
 - **Controls.**
   - Numbers and times use the `mini-step` steppers from Match colours. Steps:
     - 100 K for colour;

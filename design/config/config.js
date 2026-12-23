@@ -137,7 +137,6 @@ export const GROUPS = [
 			{
 				key: "kelvin.0",
 				label: "Warmest",
-				hint: "Night and the evening dim",
 				kind: "step",
 				step: 100,
 				min: () => 1000,
@@ -148,7 +147,6 @@ export const GROUPS = [
 			{
 				key: "kelvin.1",
 				label: "Coolest",
-				hint: "Midday, with the sun high",
 				kind: "step",
 				step: 100,
 				min: (p) => p.kelvin[0],
@@ -159,7 +157,7 @@ export const GROUPS = [
 			{
 				key: "fullDayElevation",
 				label: "Full day at",
-				hint: "Sun height for the coolest, brightest light",
+				hint: "Sun height",
 				kind: "step",
 				step: 5,
 				min: () => 5,
@@ -169,7 +167,6 @@ export const GROUPS = [
 			{
 				key: "warmOnDim",
 				label: "Warm as it dims",
-				hint: "Colour follows brightness down after sunset",
 				kind: "bool",
 			},
 		],
@@ -182,7 +179,7 @@ export const GROUPS = [
 			{
 				key: "eveningPct",
 				label: "Evening level",
-				hint: "Brightness at bedtime",
+				hint: "At bedtime",
 				kind: "step",
 				step: 5,
 				min: () => 1,
@@ -202,7 +199,7 @@ export const GROUPS = [
 			{
 				key: "bedtime",
 				label: "Bedtime",
-				hint: "18:00 to midnight",
+				hint: "18:00–24:00",
 				kind: "time",
 				step: 15,
 				min: () => 1080,
@@ -222,7 +219,6 @@ export const GROUPS = [
 			{
 				key: `${k}.offset`,
 				label: "Shift",
-				hint: `Earlier or later than the real ${k}`,
 				kind: "step",
 				step: 5,
 				min: () => -180,
@@ -232,7 +228,6 @@ export const GROUPS = [
 			{
 				key: `${k}.earliest`,
 				label: "Not before",
-				hint: `${hhmm(lo)} or later`,
 				kind: "time",
 				step: 15,
 				min: () => lo,
@@ -242,7 +237,6 @@ export const GROUPS = [
 			{
 				key: `${k}.latest`,
 				label: "Not after",
-				hint: `${hhmm(hi)} or earlier`,
 				kind: "time",
 				step: 15,
 				min: () => lo,
@@ -259,7 +253,6 @@ export const GROUPS = [
 			{
 				key: "sleep.brightnessPct",
 				label: "Brightness",
-				hint: "When a room is set to Sleep",
 				kind: "step",
 				step: 1,
 				min: () => 1,
@@ -335,7 +328,7 @@ export function bar(current, o = {}) {
 		["sunset", "Follows sunset", "Dark from sunset to sunrise"],
 	];
 	const t = theme ?? "system";
-	const menu = `<div class="menu display" role="menu" id="menu-display"${open ? "" : " hidden"}><p class="menu-h">Display · this browser</p>${themes.map(([k, title, desc]) => `<button role="menuitemradio" aria-checked="${k === t}"><span></span><span class="mi"><b>${title}</b><span>${desc}</span></span>${k === t ? icon("check") : "<span></span>"}</button>`).join("")}<hr><p class="menu-h">House</p><a role="menuitem" href="settings.html${q}"${current === "settings" ? ' aria-current="page"' : ""}>${ico("gear")}<span class="mi"><b>Settings</b><span>Manual changes, remotes, export</span></span><span></span></a></div>`;
+	const menu = `<div class="menu display" role="menu" id="menu-display"${open ? "" : " hidden"}><p class="menu-h">Display · this browser</p>${themes.map(([k, title, desc]) => `<button role="menuitemradio" aria-checked="${k === t}"><span></span><span class="mi"><b>${title}</b><span>${desc}</span></span>${k === t ? icon("check") : "<span></span>"}</button>`).join("")}<hr><p class="menu-h">House</p><a role="menuitem" href="settings.html${q}"${current === "settings" ? ' aria-current="page"' : ""}>${ico("gear")}<span class="mi"><b>Settings</b></span><span></span></a></div>`;
 	const c = o.clock ?? { minute: 1275, sun };
 	return b
 		.replace(

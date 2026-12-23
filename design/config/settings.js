@@ -63,22 +63,12 @@ const remotes = [
 	},
 ];
 const KINDS = [
-	["none", "off", "Nothing", "Gnomon ignores this button"],
-	[
-		"sleep",
-		"sleep",
-		"Sleep on or off",
-		"Toggle a room between Sleep and Following",
-	],
-	[
-		"step",
-		"plus",
-		"Brighter or dimmer",
-		"Step a light’s brightness; repeat while held",
-	],
-	["stop", "pause", "Stop stepping", "End a step that repeats, on release"],
-	["power", "power", "Group on or off", "Turn a Zigbee group on or off"],
-	["set", "tune", "Set a light", "Brightness, colour or both"],
+	["none", "off", "Nothing", ""],
+	["sleep", "sleep", "Sleep on or off", ""],
+	["step", "plus", "Brighter or dimmer", ""],
+	["stop", "pause", "Stop stepping", "On release"],
+	["power", "power", "Group on or off", ""],
+	["set", "tune", "Set a light", ""],
 ];
 const kindOf = (a) =>
 	!a
@@ -114,12 +104,12 @@ function describe(a) {
 
 const ttl = s === "ttl" ? 4 : 12;
 const ttlCard = `<section class="card" aria-labelledby="ttl-h"><div class="card-head"><h2 id="ttl-h">Manual changes</h2><span class="faint"><code>holdTtlMs</code></span></div>
-<p class="help">When a light is changed by hand, an app or a remote, Gnomon leaves it alone. It picks it up again when the light is turned off, or after this long.</p>
-<div class="mrow prow${ttl !== 12 ? " over" : ""}"><span class="name"><label for="ttl">Manual changes last</label>${ttl !== 12 ? `<small class="def">config.json 12 h · <button class="btn quiet inline">${ico("reset")}Reset</button></small>` : "<small>1 to 72 hours</small>"}</span><span class="v"><output for="ttl">${ttl} h</output></span><span class="mini-step" id="ttl" role="group" aria-label="Manual changes last"><button class="btn sq" aria-label="An hour less">${icon("minus")}</button><button class="btn sq" aria-label="An hour more">${icon("plus")}</button></span></div>
+<p class="help">A light changed by hand, an app or a remote is left alone until it’s turned off, or for this long.</p>
+<div class="mrow prow${ttl !== 12 ? " over" : ""}"><span class="name"><label for="ttl">Manual changes last</label>${ttl !== 12 ? `<small class="def">config.json 12 h · <button class="btn quiet inline">${ico("reset")}Reset</button></small>` : "<small>1–72 h</small>"}</span><span class="v"><output for="ttl">${ttl} h</output></span><span class="mini-step" id="ttl" role="group" aria-label="Manual changes last"><button class="btn sq" aria-label="An hour less">${icon("minus")}</button><button class="btn sq" aria-label="An hour more">${icon("plus")}</button></span></div>
 ${s === "ttl" ? `<p class="live" aria-live="polite">${icon("ok")}<span>Saved · new holds end after 4 h. Living room ceiling’s hold, from 20:41, still ends at 08:41.</span></p>` : ""}</section>`;
 
 const remoteCard = `<section class="card remotes" aria-labelledby="rem-h"><div class="card-head"><h2 id="rem-h">Remotes</h2><span class="faint">${remotes.length} remotes</span></div>
-<p class="help">What each button does. Button names are the <code>action</code> values Zigbee2MQTT reports.</p>
+<p class="help">Button names are Zigbee2MQTT <code>action</code> values.</p>
 ${remotes
 	.map((r) => {
 		const rows = r.buttons
@@ -177,8 +167,8 @@ function buttonSheet(o) {
 		stop: `<div class="mrow prow"><span class="name">Light</span><select aria-label="Light">${opt(lights, a?.light)}</select></div>`,
 		step: `<div class="mrow prow"><span class="name">Light</span><select aria-label="Light">${opt(lights, a?.light)}</select></div>
 <div class="mrow prow"><span class="name">Step<small>Negative dims</small></span><span class="v"><output>${a?.step > 0 ? "+" : "−"}${Math.abs(a?.step ?? 10)}%</output></span><span class="mini-step"><button class="btn sq" aria-label="Step, less">${icon("minus")}</button><button class="btn sq" aria-label="Step, more">${icon("plus")}</button></span></div>
-<div class="mrow prow prow-bool"><span class="name">Repeat while held<small>Stops on a Stop button or after 10 s</small></span><button class="pswitch" role="switch" aria-checked="${Boolean(a?.repeatMs)}"><span class="v">${a?.repeatMs ? "On" : "Off"}</span><span class="box${a?.repeatMs ? " on" : ""}" aria-hidden="true">${a?.repeatMs ? icon("check") : ""}</span></button></div>
-${a?.repeatMs ? `<div class="mrow prow"><span class="name">Every<small>200 ms or more</small></span><span class="v"><output>${a.repeatMs} ms</output></span><span class="mini-step"><button class="btn sq" aria-label="Every, less">${icon("minus")}</button><button class="btn sq" aria-label="Every, more">${icon("plus")}</button></span></div>` : ""}`,
+<div class="mrow prow prow-bool"><span class="name">Repeat while held<small>Up to 10 s</small></span><button class="pswitch" role="switch" aria-checked="${Boolean(a?.repeatMs)}"><span class="v">${a?.repeatMs ? "On" : "Off"}</span><span class="box${a?.repeatMs ? " on" : ""}" aria-hidden="true">${a?.repeatMs ? icon("check") : ""}</span></button></div>
+${a?.repeatMs ? `<div class="mrow prow"><span class="name">Every<small>200 ms min</small></span><span class="v"><output>${a.repeatMs} ms</output></span><span class="mini-step"><button class="btn sq" aria-label="Every, less">${icon("minus")}</button><button class="btn sq" aria-label="Every, more">${icon("plus")}</button></span></div>` : ""}`,
 		set: `<div class="mrow prow"><span class="name">Light</span><select aria-label="Light">${opt(lights, a?.light)}</select></div>
 <div class="mrow prow"><span class="name">Brightness</span><span class="v"><output>${a?.set?.brightnessPct ?? 50}%</output></span><span class="mini-step"><button class="btn sq" aria-label="Brightness, less">${icon("minus")}</button><button class="btn sq" aria-label="Brightness, more">${icon("plus")}</button></span></div>
 <div class="mrow prow"><span class="name">Colour</span><span class="v"><output>${fmtK(a?.set?.kelvin ?? 2700)} K</output></span><span class="mini-step"><button class="btn sq" aria-label="Colour, warmer">${icon("minus")}</button><button class="btn sq" aria-label="Colour, cooler">${icon("plus")}</button></span></div>
@@ -186,7 +176,7 @@ ${a?.repeatMs ? `<div class="mrow prow"><span class="name">Every<small>200 ms or
 	}[k];
 	return `<div class="scrim"></div><aside class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h"><div class="sheet-head"><span class="ico-lg">${ico("remote")}</span><div><h2 id="sheet-h"><code>${esc(o.button)}</code></h2><p class="faint">${esc(o.remote)}${o.from ? ` · ${o.from}` : ""}</p></div><button class="icon-btn" aria-label="Close">${icon("close")}</button></div>
 ${o.detected ? `<p class="live">${icon("ok")}<span>Got it: <code>${esc(o.button)}</code>, pressed just now</span></p>` : ""}
-<section class="sec"><h3>When pressed</h3><div class="acts" role="radiogroup" aria-label="When pressed">${KINDS.map(([key, ic, title, desc]) => `<label><input type="radio" name="kind"${key === k ? " checked" : ""}>${ico(ic)}<span class="mi"><b>${title}</b><span>${desc}</span></span></label>`).join("")}</div></section>
+<section class="sec"><h3>When pressed</h3><div class="acts" role="radiogroup" aria-label="When pressed">${KINDS.map(([key, ic, title, desc]) => `<label><input type="radio" name="kind"${key === k ? " checked" : ""}>${ico(ic)}<span class="mi"><b>${title}</b>${desc ? `<span>${desc}</span>` : ""}</span></label>`).join("")}</div></section>
 ${fields ? `<section class="sec bfields">${fields}</section>` : ""}
 <div class="sheet-actions">${o.detected ? "" : '<button class="btn quiet danger-text">Remove</button>'}<span class="spacer"></span><button class="btn">Cancel</button><button class="btn fill">Save</button></div>
 <p class="faint foot">Saved buttons work at once; press it to try.</p></aside>`;
