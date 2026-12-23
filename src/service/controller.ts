@@ -176,12 +176,16 @@ export class Controller {
 		};
 		this.log.push(entry);
 		if (this.log.length > 512) this.log.shift();
-		this.history.note(entry, {
-			held: entry.overrides.length > 0,
-			paused: this.modeOf(l.room) === "paused",
-			sleep: state.sleep,
-			offline: !state.available,
-		});
+		this.history.note(
+			entry,
+			{
+				held: entry.overrides.length > 0,
+				paused: this.modeOf(l.room) === "paused",
+				sleep: state.sleep,
+				offline: !state.available,
+			},
+			state.caps.colourModes.some((m) => m !== "brightness"),
+		);
 		this.output(entry);
 	}
 	tick(minute: number, sun = this.sun) {

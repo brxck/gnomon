@@ -206,3 +206,23 @@ test("a new local day starts empty and carries open periods from midnight", () =
 	h.clock(at + 1500 * MIN, 60);
 	expect(h.day).toBe(at + 1440 * MIN);
 });
+
+test("brightness-only lights keep no colour, so it can't diverge", () => {
+	const h = new History(at);
+	const d = {
+		id: "Strip",
+		event: "report",
+		reasons: [],
+		target: { brightnessPct: 50, kelvin: 2200 },
+		reported: { on: true, brightnessPct: 50, kelvin: 4000 },
+		sleep: false,
+		overrides: [],
+	};
+	const flags = { held: false, paused: false, sleep: false, offline: false };
+	h.note({ ...d, at }, flags, false);
+	h.note({ ...d, at: at + 60 * MIN }, flags, false);
+	expect(h.view("Strip", at + 60 * MIN).hours[0]).toMatchObject({
+		k: null,
+		bad: false,
+	});
+});

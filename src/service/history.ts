@@ -172,7 +172,8 @@ export class History {
 		if (l.events.length > EVENTS) l.events.shift();
 	}
 	// One decision from the controller, with the light's flags after it.
-	note(d: Decision, flags: Flags) {
+	// Brightness-only lights have no colour worth comparing.
+	note(d: Decision, flags: Flags, colour = true) {
 		const l = this.get(d.id);
 		const before = l.last;
 		this.integrate(l, before?.at ?? d.at, d.at);
@@ -182,7 +183,7 @@ export class History {
 			at: d.at,
 			on,
 			b: r?.brightnessPct ?? null,
-			k: r?.kelvin ?? null,
+			k: colour ? (r?.kelvin ?? null) : null,
 			tb: d.target.brightnessPct,
 			tk: d.target.kelvin,
 			held: flags.held,
