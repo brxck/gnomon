@@ -12,6 +12,7 @@ import {
 	clockTime,
 	fmtK,
 	hasColour,
+	hhmm,
 	holdSource,
 	K,
 	kelvinRGB,
@@ -26,7 +27,9 @@ import {
 } from "./format";
 import { Icon, St, Swatch } from "./parts";
 import { closeSheet, route, sheet } from "./route";
+import { LightStrip } from "./status";
 import type { Store } from "./store";
+import { Axis } from "./strip";
 
 const RANGE = 1000;
 const STEP = 25;
@@ -478,6 +481,43 @@ function Hold({ l, offset }: { l: Light; offset: number }) {
 	);
 }
 
+// The same strip as the desktop row, larger, with its axis and key. This
+// is where a phone sees a light's day.
+function Today({ store, id }: { store: Store; id: string }) {
+	const minute = store.house.value?.minute;
+	if (minute === undefined || !store.day.value) return null;
+	return (
+		<section class="sec">
+			<div class="sec-head">
+				<h3>Today</h3>
+				<span class="faint">reported until {hhmm(minute)}, then the curve</span>
+			</div>
+			<div class="sheet-strip">
+				<LightStrip store={store} id={id} cls="tall" />
+				<Axis labels="sparse" />
+			</div>
+			<ul class="strip-key">
+				<li>
+					<i class="k-bar" />
+					Reported
+				</li>
+				<li>
+					<i class="k-tgt" />
+					Curve
+				</li>
+				<li>
+					<i class="k-held" />
+					Held
+				</li>
+				<li>
+					<i class="k-tick" />
+					Switch
+				</li>
+			</ul>
+		</section>
+	);
+}
+
 function LightSheet(p: {
 	store: Store;
 	cal: Calibrator;
@@ -517,6 +557,7 @@ function LightSheet(p: {
 				<St kind={v.status} word={v.word} more={v.more} />
 			</p>
 			<Values l={l} gets={gets} offsetK={offsetK} />
+			<Today store={p.store} id={l.id} />
 			<Hold l={l} offset={offset} />
 			<Calibration store={p.store} cal={p.cal} l={l} peers={peers} />
 			<p class="faint foot">

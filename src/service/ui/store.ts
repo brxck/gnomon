@@ -16,6 +16,10 @@ export function createStore() {
 	const profiles = signal<Status["profiles"]>({});
 	const broker = signal<Events["broker"]>({ connected: false, ready: false });
 	const log = signal<Log[]>([]);
+	const day = signal<Status["day"] | null>(null);
+	const history = new Map<string, Signal<Status["history"][string]>>();
+	// Bumped when a light's history is added or removed.
+	const histories = signal(0);
 	const offset = signal(0);
 	// Service clock minus browser clock, so local events use service time.
 	let skew = 0;
@@ -62,6 +66,12 @@ export function createStore() {
 			profiles.value = s.profiles;
 			broker.value = s.broker;
 			log.value = s.log.slice(-LOG);
+			day.value = s.day;
+			const before = history.size;
+			for (const id of [...history.keys()])
+				if (!Object.hasOwn(s.history, id)) history.delete(id);
+			for (const [id, h] of Object.entries(s.history)) put(history, id, h);
+			if (history.size !== before) histories.value++;
 			offset.value = offsetMinutes(s.now, s.house.minute);
 			skew = s.now - Date.now();
 			if (s.broker.connected)
@@ -104,6 +114,14 @@ export function createStore() {
 			case "log":
 				log.value = [...log.peek(), data as Log].slice(-LOG);
 				return;
+			case "day":
+				day.value = data as Events["day"];
+				return;
+			case "history": {
+				const { id, ...h } = data as Events["history"];
+				if (put(history, id, h)) histories.value++;
+				return;
+			}
 		}
 	}
 	function streamState(state: Link, at = serviceNow()) {
@@ -143,6 +161,9 @@ export function createStore() {
 		profiles,
 		broker,
 		log,
+		day,
+		history,
+		histories,
 		offset,
 		link,
 		lost,
@@ -168,6 +189,8 @@ export function connect(store: Store, url = "/api/events") {
 		"house",
 		"broker",
 		"log",
+		"day",
+		"history",
 	] as const;
 	let source: EventSource;
 	let timer: ReturnType<typeof setTimeout> | undefined;

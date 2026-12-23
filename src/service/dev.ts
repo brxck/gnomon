@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { calibrated } from "../core";
 // Development server: the real controller and status page, driven by the
 // in-memory simulated house in real time. All names are fictional.
 //
@@ -6,6 +7,7 @@
 //   kill -USR1 <pid>                 toggle the broker connection
 //   kill -USR2 <pid>                 toggle the kitchen lights' availability
 import { config } from "../core/config";
+import { target } from "../curve";
 import { color, House, type Model, white } from "../sim/house";
 import { clock } from "./clock";
 import { serve } from "./http";
@@ -119,6 +121,79 @@ for (const topic of [
 				retained: p.retain,
 			});
 	});
+// Fill today's history up to start-up with a plausible day, so the strips
+// and the Timeline have something to show. Development only.
+const day: Record<
+	string,
+	{ on: [number, number][]; hold?: [number, number]; late?: number }
+> = {
+	"Floor lamp": {
+		on: [
+			[420, 540],
+			[1020, 1440],
+		],
+	},
+	"Ceiling light": { on: [[1020, 1440]], hold: [1241, 1440] },
+	"Reading lamp": { on: [[1080, 1440]] },
+	"Kitchen ceiling": {
+		on: [
+			[410, 470],
+			[1080, 1230],
+		],
+		late: 1150,
+	},
+	"Counter strip": { on: [[1000, 1440]] },
+	"Desk lamp": {
+		on: [
+			[540, 720],
+			[790, 1440],
+		],
+		hold: [1152, 1440],
+	},
+	"Bedroom ceiling": { on: [[395, 440]] },
+	"Bedside lamp": {
+		on: [
+			[390, 430],
+			[1290, 1440],
+		],
+	},
+};
+const midnight = start - header.minute * 60000;
+for (const [id, spec] of Object.entries(day)) {
+	const s = c.states.get(id);
+	if (!s) continue;
+	let was = false;
+	for (let m = 0; m < header.minute; m += 5) {
+		const on = spec.on.some(([a, b]) => m >= a && m < b);
+		const held = !!spec.hold && m >= spec.hold[0] && m < spec.hold[1];
+		const t = target(s.profile, m, s.sun);
+		const k = calibrated(t.kelvin, s.cctOffsetK, s.caps.kelvin);
+		const brightnessPct = held
+			? id === "Desk lamp"
+				? 40
+				: 70
+			: t.brightnessPct;
+		const late = spec.late !== undefined && m === spec.late;
+		c.history.note(
+			{
+				at: midnight + m * 60000,
+				id,
+				event: on === was ? "tick" : "report",
+				reasons: late ? ["stale or unavailable"] : [],
+				target: { brightnessPct, kelvin: k },
+				reported: {
+					on,
+					brightnessPct: late ? brightnessPct + 25 : brightnessPct,
+					kelvin: k,
+				},
+				sleep: false,
+				overrides: held ? ["brightnessPct"] : [],
+			},
+			{ held, paused: false, sleep: false, offline: false },
+		);
+		was = on;
+	}
+}
 c.discover();
 setInterval(() => {
 	house.run(now());

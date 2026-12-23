@@ -119,9 +119,16 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   the remote's config id when a mapped remote set them. Lights carry the
   bridge `model`, and `target` is the curve value before calibration and
   brightness holds.
+- The snapshot also has `house.solar`, the sun's elevation and azimuth now
+  (degrees, azimuth clockwise from north); `day`, the curve per profile every
+  5 minutes from 00:00 to 24:00 and the sun's elevation and azimuth every 10;
+  and `history`, each light's day so far: hours on with mean reported
+  brightness and colour against target, held, paused, sleep and offline
+  periods, event ticks, and command and problem counts.
 - `GET /api/events` streams a snapshot followed by replacement light and room
-  records keyed by id, house and broker updates, and individual log entries.
-  Disable proxy buffering. Reconnecting gets a fresh snapshot.
+  records keyed by id, house and broker updates, individual log entries, and
+  `day` and per-light `history` records when they change. Disable proxy
+  buffering. Reconnecting gets a fresh snapshot.
 - `PUT /api/mode` takes JSON like `{"room":"zone","mode":"sleep"}`. Omit room
   to set every room. Modes are `following`, `sleep` and `paused`.
 - `PUT /api/calibration` and the legacy `/calibration` accept 25 K steps,
@@ -132,14 +139,17 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
 `bun run dev` runs the real controller and the status page against the
 simulated house in real time, with no broker. The page hot-reloads as you
 edit `src/service/ui/`. `PORT` sets the port (8080) and `DEV_TIME=21:15`
-shifts the clock to that local time. Two simulated remotes set holds a
-few seconds after start. Send the process `SIGUSR1` to drop or
+shifts the clock to that local time. The day's history before start-up is
+filled with a sample day, so the strips and the Timeline have something to
+show. Two simulated remotes set holds a few seconds after start. Send the process `SIGUSR1` to drop or
 restore the broker connection and `SIGUSR2` to take the kitchen lights
 offline or back.
 
 The page is Preact with `@preact/signals`, bundled by Bun's HTML import and
-styled by `design/ui/gnomon.css`. Each light row subscribes only to its own
-light's signal.
+styled by `src/service/ui/gnomon.css`, which follows the mocks in
+`design/ui-v3/`. Each light row subscribes only to its own light's signal.
+Theme and page warmth are per-browser settings behind the header mark,
+kept in localStorage.
 
 ## Docker
 
@@ -163,6 +173,8 @@ working directory. Set `stateFile` to use a durable writable volume. Each
 version 1 snapshot is synced before atomic rename. Invalid snapshots move
 to `.bad-<timestamp>` and startup continues empty. The file supplies switch
 state on reconnect and the service republishes retained switch topics.
+Today's per-light history is saved with it, at least every 5 minutes, so a
+restart keeps the day's strips; a saved day that isn't today is dropped.
 Legacy name keys migrate to IEEE addresses when bridge devices arrive.
 Update config names after a Z2M rename. Holds expire
 after 12 hours by default (top-level `holdTtlMs` in milliseconds). Legacy null

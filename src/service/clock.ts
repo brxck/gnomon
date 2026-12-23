@@ -44,6 +44,8 @@ function solar(
 		noon: local(noon),
 		base: sin(lat) * sin(decl),
 		amplitude: cos(lat) * cos(decl),
+		latitude,
+		declination: decl / rad,
 	};
 	if (angle <= -1) return { sunrise: 0, sunset: 1440, geometry };
 	if (angle >= 1) return { sunrise: 720, sunset: 720, geometry };

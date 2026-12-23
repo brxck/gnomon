@@ -13,6 +13,7 @@ import type { Command, State } from "../core";
 import { type Config, offsetK } from "../core/config";
 import type { Sun, Values } from "../curve";
 import { Controller } from "./controller";
+import { savedHistory } from "./history";
 import { logger } from "./logger";
 import { privacy } from "./privacy";
 
@@ -41,6 +42,8 @@ const snapshot = z.object({
 		z.string(),
 		z.object({ brightnessPct: hold.optional(), kelvin: hold.optional() }),
 	),
+	// Today's day-strip history. A bad one is dropped, not the whole state.
+	history: savedHistory.optional().catch(undefined),
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export function migrate(input: unknown): Snapshot {
@@ -103,6 +106,7 @@ export function restore(c: Controller, saved: Snapshot) {
 		delete remaining.lights[key];
 		delete remaining.offsets?.[key];
 	}
+	c.history.load(saved.history, c.states.keys());
 	c.onAddress = apply;
 	for (const id of c.states.keys()) {
 		apply(id, id);
@@ -115,7 +119,8 @@ export function restore(c: Controller, saved: Snapshot) {
 		});
 	}
 }
-export function serialize(c: Controller) {
+// With history false, the parts that must be saved straight away.
+export function serialize(c: Controller, history = true) {
 	const unresolved = pending.get(c);
 	const lights = new Map(Object.entries(unresolved?.lights ?? {}));
 	const offsets = new Map(Object.entries(unresolved?.offsets ?? {}));
@@ -131,6 +136,7 @@ export function serialize(c: Controller) {
 		switches: Object.fromEntries(c.switches),
 		modes: Object.fromEntries(c.modes),
 		lights: Object.fromEntries(lights),
+		history: history ? c.history.save() : undefined,
 	});
 }
 export type Header = {

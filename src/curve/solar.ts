@@ -4,7 +4,14 @@ import type { Profile, Values } from "./index";
 export type Sun = {
 	sunrise: number;
 	sunset: number;
-	geometry?: { noon: number; base: number; amplitude: number };
+	geometry?: {
+		noon: number;
+		base: number;
+		amplitude: number;
+		// Degrees, for the azimuth. Older captures lack them.
+		latitude?: number | undefined;
+		declination?: number | undefined;
+	};
 };
 export const clamp = (x: number, min: number, max: number) =>
 	Math.max(min, Math.min(max, x));
@@ -70,5 +77,36 @@ export function target(
 	return {
 		brightnessPct,
 		kelvin: overrides.kelvin ?? Math.round(low + (high - low) * cool * warmth),
+	};
+}
+
+const rad = Math.PI / 180;
+// Where the sun is at a local minute: elevation above the horizon and
+// azimuth clockwise from north, both in degrees. Azimuth needs the latitude
+// and declination; without them, or without geometry at all, the sun is
+// assumed to rise due east, set due west and cross the south at noon.
+export function position(minute: number, sun: Sun) {
+	const g = sun.geometry;
+	if (g?.latitude !== undefined && g.declination !== undefined) {
+		const h = ((minute - g.noon) / 4) * rad;
+		const lat = g.latitude * rad,
+			decl = g.declination * rad;
+		const azimuth =
+			Math.atan2(
+				Math.sin(h),
+				Math.cos(h) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat),
+			) /
+				rad +
+			180;
+		return { elevation: elevation(minute, g), azimuth: (azimuth + 360) % 360 };
+	}
+	const noon = g ? g.noon : (sun.sunrise + sun.sunset) / 2;
+	const half = Math.max(1, (sun.sunset - sun.sunrise) / 2);
+	const u = (minute - noon) / half;
+	return {
+		elevation: g
+			? elevation(minute, g)
+			: 45 * Math.sin((Math.PI / 2) * clamp(1 - Math.abs(u), -1, 1)),
+		azimuth: (((180 + 90 * u) % 360) + 360) % 360,
 	};
 }
