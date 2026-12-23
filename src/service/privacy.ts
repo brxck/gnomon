@@ -47,6 +47,7 @@ export function privacy() {
 						delete a.data;
 					}
 				}
+			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
 			h.saved.lights = keys(h.saved.lights);
 			h.saved.switches = keys(h.saved.switches, toggle);
 			return h;
@@ -54,6 +55,7 @@ export function privacy() {
 		frame(source: Frame) {
 			const f = structuredClone(source),
 				i = f.input;
+			if (i.type === "calibrate") i.light = hash(i.light);
 			for (const d of f.decisions) d.id = hash(d.id);
 			if (i.type === "mqtt") {
 				const [prefix, id = "", op] = i.topic.split("/");

@@ -4,7 +4,7 @@ import { Controller } from "../src/service/controller";
 import { color, House, white } from "../src/sim/house";
 import { converge, fuzz, invariants } from "../src/sim/scenario";
 
-function start(h: House, stage = false) {
+function start(h: House, stage = false, offset = 0) {
 	const cfg = config.parse({
 		verifiedModels: ["Hue White Ambiance"],
 		profiles: { day: {} },
@@ -18,6 +18,7 @@ function start(h: House, stage = false) {
 				{
 					room: id === "other" ? "b" : "a",
 					coordinator: "radio",
+					cctOffsetK: id === "lamp" ? offset : 0,
 					capabilities: {
 						kelvin: b.caps.kelvin,
 						colourModes: b.caps.colourModes,
@@ -247,4 +248,35 @@ test("shared drift uses native group and manual colour splits it", () => {
 	expect(h.bulbs.get("lamp")?.value.kelvin).toBe(2500);
 	expect(h.bulbs.get("lamp")?.value.brightnessPct).toBe(100);
 	expect(h.bulbs.get("other")?.value.kelvin).toBeGreaterThan(5400);
+});
+test("mixed calibration splits adaptation and accepts calibrated reports", () => {
+	const h = new House();
+	const b = h.light("lamp");
+	h.light("second");
+	h.group("pair", "lamp", "second");
+	const { c } = start(h, false, 150);
+	h.run(1500);
+	expect(h.attempts.map((a) => a.name).sort()).toEqual(["lamp", "second"]);
+	c.tick(720);
+	h.run(3500);
+	const state = c.states.get("lamp");
+	expect(state?.desired.kelvin).toBeGreaterThan(5500);
+	expect(Math.round(1e6 / b.value.kelvin)).toBe(
+		Math.round(1e6 / (state?.desired.kelvin ?? 0)),
+	);
+	expect(state?.claims.kelvin?.confirmed).toBeDefined();
+	expect(state?.overrides).toEqual({});
+	c.toggle("sleep", true);
+	h.run(5000);
+	expect(b.value.kelvin).toBeGreaterThan(2250);
+	expect(b.value.kelvin).toBeLessThan(2350);
+});
+test("pre-stage applies calibration while off", () => {
+	const h = new House();
+	const b = h.light("lamp", {}, false);
+	start(h, true, 150);
+	h.run(500);
+	expect(b.value.on).toBeFalse();
+	expect(b.value.kelvin).toBeGreaterThan(2250);
+	expect(b.value.kelvin).toBeLessThan(2350);
 });

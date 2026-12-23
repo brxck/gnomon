@@ -99,3 +99,23 @@ test("redaction preserves bindings and cap stops at a complete frame", () =>
 				.differences,
 		).toEqual([]);
 	}));
+test("runtime calibration queues immediately and survives restart", () =>
+	temporary((path) => {
+		const { c, run } = session(sample.header, () => {});
+		c.receive("zigbee2mqtt/Lamp", { state: "ON", color_temp: 400 });
+		const frame = run(sample.header.at + 100, {
+			type: "calibrate",
+			light: "Lamp",
+			cctOffsetK: 150,
+		});
+		expect(frame.decisions[0]?.command?.kelvin).toBeDefined();
+		saveState(path, serialize(c));
+		const next = session(
+			{ ...sample.header, saved: loadState(path) },
+			() => {},
+		);
+		expect(next.c.states.get("Lamp")?.cctOffsetK).toBe(150);
+		expect(next.c.states.get("Lamp")?.desired).toEqual(
+			c.states.get("Lamp")?.desired,
+		);
+	}));
