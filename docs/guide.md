@@ -83,7 +83,15 @@ Use a converter supporting state=null for brightness without power
 (genLevelCtrl moveToLevel). Only after verifying off-state colour on the
 hardware, add the bridge model_id to verifiedModels and enable
 execute_if_off in the light capabilities. The service writes color_options
-before color_temp for staging.
+before color_temp or color for staging.
+
+### White temperatures via xy
+
+For strips whose white mode is inaccurate, set `"ctVia": "xy"` in that
+light's capabilities and include `"xy"` in `colourModes`. Set the usable
+kelvin range (minimum 1667 K). The default is native `"ct"`. Calibration
+and history stay in kelvin. A reported colour far from the white curve
+triggers the usual manual colour hold.
 
 Discovery publishes switches for pause, sleep, sleep_ZONE and adapt_ZONE.
 Send ON or OFF to gnomon/KEY/set. Global sleep applies in addition to room

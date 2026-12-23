@@ -64,7 +64,12 @@ export function settled(
 	if (!actual.on || !s.available) return;
 	if (!s.confirmed?.on) throw Error("Missing ON report");
 	for (const axis of axes) {
-		if (axis === "kelvin" && !s.caps.colourModes.includes("ct")) continue;
+		if (
+			axis === "kelvin" &&
+			s.caps.ctVia !== "xy" &&
+			!s.caps.colourModes.includes("ct")
+		)
+			continue;
 		const value = pressed[axis];
 		if (value !== undefined && !close(s.caps, axis, actual[axis], value))
 			throw Error(`Reverted ${axis}`);
