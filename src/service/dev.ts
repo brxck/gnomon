@@ -6,12 +6,12 @@ import { calibrated } from "../core";
 //   bun run dev                      PORT (8080), DEV_TIME=21:15 to shift the clock
 //   kill -USR1 <pid>                 toggle the broker connection
 //   kill -USR2 <pid>                 toggle the kitchen lights' availability
-import { config } from "../core/config";
 import { target } from "../curve";
 import { color, House, type Model, white } from "../sim/house";
 import { clock } from "./clock";
 import { serve } from "./http";
 import { type Header, type Input, session } from "./session";
+import { Settings } from "./settings";
 
 const lights: [string, string, Partial<Model>, boolean, number?][] = [
 	["Floor lamp", "living_room", white, true],
@@ -41,32 +41,37 @@ for (const [id, room, model, , offset] of lights) {
 	};
 }
 
-const settings = config.parse({
-	latitude: 51.5,
-	longitude: -0.1,
-	timezone: "Europe/London",
-	verifiedModels: ["Hue White Ambiance"],
-	profiles: { day: {} },
-	rooms: {
-		living_room: { profile: "day" },
-		kitchen: { profile: "day" },
-		study: { profile: "day" },
-		bedroom: { profile: "day" },
-	},
-	lights: configured,
-	groups: {},
-	remotes: {
-		living_room_remote: {
-			brightness_up_click: {
-				light: "Ceiling light",
-				set: { brightnessPct: 70 },
+// The UI's settings edits are kept in memory here, not in a state file.
+const edits = new Settings(
+	{
+		latitude: 51.5,
+		longitude: -0.1,
+		timezone: "Europe/London",
+		verifiedModels: ["Hue White Ambiance"],
+		profiles: { day: {} },
+		rooms: {
+			living_room: { profile: "day" },
+			kitchen: { profile: "day" },
+			study: { profile: "day" },
+			bedroom: { profile: "day" },
+		},
+		lights: configured,
+		groups: {},
+		remotes: {
+			living_room_remote: {
+				brightness_up_click: {
+					light: "Ceiling light",
+					set: { brightnessPct: 70 },
+				},
+			},
+			desk_switch: {
+				on: { light: "Desk lamp", set: { brightnessPct: 40 } },
 			},
 		},
-		desk_switch: {
-			on: { light: "Desk lamp", set: { brightnessPct: 40 } },
-		},
 	},
-});
+	undefined,
+);
+const settings = edits.config;
 
 // DEV_TIME=HH:MM shifts the whole service clock to that local time.
 const readClock = clock(settings);
@@ -103,6 +108,7 @@ const api = await serve(c, dispatch, header.minute, {
 	port: Number(process.env["PORT"] ?? 8080),
 	token: process.env["GNOMON_TOKEN"],
 	hot: true,
+	settings: edits,
 });
 for (const topic of [
 	"zigbee2mqtt/+",
