@@ -5,7 +5,7 @@ import { type Header, session } from "../src/service/session";
 import { House } from "../src/sim/house";
 import { settled } from "../src/sim/scenario";
 
-const ids = ["l1", "l2", "l3", "l4"];
+const ids = ["l1", "l2", "l3", "l4", "l5", "l6"];
 const cfg = config.parse({
 	profiles: { day: {} },
 	rooms: { a: { profile: "day", sleepEntity: "a" } },
@@ -114,10 +114,10 @@ test("an HA colour pick holds the colour instead of reverting it", () => {
 });
 
 test("a group power press stays one group send when a member holds colour", () => {
-	const { sent, mqtt, flush } = harness({
+	const { c, sent, mqtt, flush } = harness({
 		lights: { l3: { kelvin: { value: 2700, until: null } } },
 	});
-	for (const id of ids) mqtt(10, `zigbee2mqtt/${id}`, { state: "OFF" }, true);
+	expect(c.states.get("l3")?.overrides.kelvin).toBeDefined();
 	mqtt(1000, "zigbee2mqtt/btn", { action: "on" });
 	flush(1000, 2000);
 	expect(sent.map((s) => s.topic)).toEqual(["zigbee2mqtt/all/set"]);
@@ -213,7 +213,7 @@ test("frontend presets, moves, steps and effects hold their axis", () => {
 		]);
 	}
 });
-test("bridge groups resolve by IEEE address and reject mismatches", () => {
+test("bridge groups resolve by IEEE address and tolerate mismatches", () => {
 	const { mqtt, c } = harness();
 	const members = ids.map((id) => ({ ieee_address: `addr${id}` }));
 	mqtt(0, "zigbee2mqtt/bridge/groups", [
@@ -228,12 +228,12 @@ test("bridge groups resolve by IEEE address and reject mismatches", () => {
 	mqtt(2, "zigbee2mqtt/extra/set", { brightness: 127 });
 	expect(
 		[...c.states.values()].map((s) => s.overrides.brightnessPct?.value),
-	).toEqual([50, 50, undefined, undefined]);
+	).toEqual([50, 50, undefined, undefined, undefined, undefined]);
 	expect(() =>
 		mqtt(3, "zigbee2mqtt/bridge/groups", [
 			{ friendly_name: "all", members: members.slice(1) },
 		]),
-	).toThrow("mismatch");
+	).not.toThrow();
 });
 test("mode changes hold colour and configured TTL expires", () => {
 	const { run, c } = session(
@@ -253,4 +253,39 @@ test("mode changes hold colour and configured TTL expires", () => {
 	expect(c.states.get("l1")?.overrides.kelvin).toBeDefined();
 	run(101, { type: "tick", minute: 720 });
 	expect(c.states.get("l1")?.overrides).toEqual({});
+});
+
+test("extra bridge member forces individual drift", () => {
+	const { mqtt, sent, flush } = harness();
+	const members = ids.map((id) => ({ ieee_address: id }));
+	mqtt(
+		0,
+		"zigbee2mqtt/bridge/devices",
+		ids.map((id) => ({ friendly_name: id, ieee_address: id })),
+	);
+	mqtt(1, "zigbee2mqtt/bridge/groups", [
+		{
+			friendly_name: "all",
+			members: [...members, { ieee_address: "unknown" }],
+		},
+	]);
+	for (const id of ids)
+		mqtt(2, `zigbee2mqtt/${id}`, {
+			state: "ON",
+			brightness: 12,
+			color_temp: 400,
+		});
+	flush(10, 810);
+	expect(sent.map((x) => x.topic)).toEqual(
+		ids.map((id) => `zigbee2mqtt/${id}/set`),
+	);
+});
+test("live clock reset and stale retained report", () => {
+	const { mqtt, c } = harness();
+	const topic = "zigbee2mqtt/l1";
+	mqtt(30000, topic, { state: "ON", last_seen: 30000 });
+	mqtt(30001, topic, { state: "OFF", last_seen: 29000 }, true);
+	expect(c.states.get("l1")?.confirmed?.on).toBe(true);
+	mqtt(1000, topic, { state: "OFF", last_seen: 1000 });
+	expect(c.states.get("l1")?.confirmed?.on).toBe(false);
 });
