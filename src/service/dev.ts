@@ -57,7 +57,16 @@ const edits = new Settings(
 			living_room: { profile: "day" },
 			kitchen: { profile: "day" },
 			study: { profile: "day" },
-			bedroom: { profile: "day" },
+			bedroom: {
+				profile: "day",
+				wake: {
+					at: "07:00",
+					lights: {
+						"Bedside lamp": { brightnessPct: 60 },
+						"Bedroom ceiling": {},
+					},
+				},
+			},
 		},
 		lights: configured,
 		groups: {},

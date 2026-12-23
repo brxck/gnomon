@@ -1,0 +1,174 @@
+.wake-line button,
+.wake-edit button {
+	border: 0;
+	cursor: pointer;
+	font: inherit;
+	color: inherit;
+}
+.wake-line button:first-child,
+.wake-edit header button {
+	background: transparent;
+}
+.wake-line button:first-child {
+	padding: 4px 0 4px 16px;
+}
+.wake-edit section > div:first-child {
+	margin-top: 0;
+}
+.wake-edit output {
+	display: block;
+	margin-top: 10px;
+	color: var(--ink-2);
+	font-size: 14px;
+}
+.wake-edit header {
+	position: static;
+	background: transparent;
+}
+.wake-edit h2 {
+	font-size: 22px;
+	font-weight: 600;
+}
+.wake-line,
+.wake-line > button:first-child,
+.wake-edit header,
+.wake-edit label,
+.wake-edit section > div {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	justify-content: space-between;
+}
+.wake-line {
+	padding: 7px 16px 7px 0;
+	border-top: 1px solid var(--line);
+	font-size: 14px;
+}
+.wake-line > button:first-child {
+	flex: 1;
+	flex-wrap: wrap;
+	justify-content: flex-start;
+}
+.wake-line small,
+.wake-edit small,
+.wake-edit p {
+	color: var(--ink-3);
+	font-size: 13px;
+}
+.wake-line time,
+.wake-edit input[type="text"],
+.mode[data-s="waking"] {
+	background: color-mix(in srgb, var(--peach) 36%, var(--surface));
+	padding: 5px 9px;
+	border-radius: 9px;
+	font-weight: 600;
+	color: var(--ink);
+}
+.wake-line svg,
+.wake-edit h2 svg {
+	color: var(--k-warm);
+}
+.wake-line[data-on="false"] {
+	opacity: 0.7;
+}
+.wake-switch {
+	width: 42px;
+	height: 25px;
+	border-radius: 20px;
+	background: var(--line-strong);
+	padding: 3px;
+	margin-left: auto;
+}
+.wake-switch:before {
+	content: "";
+	display: block;
+	background: white;
+	width: 19px;
+	height: 19px;
+	border-radius: 50%;
+}
+.wake-switch[aria-checked="true"] {
+	background: var(--k-warm);
+}
+.wake-switch[aria-checked="true"]:before {
+	margin-left: auto;
+}
+.wake-progress {
+	width: 100%;
+	height: 4px;
+	accent-color: var(--k-warm);
+}
+.wake-note {
+	color: var(--ink-2);
+	font-size: 13px;
+}
+.wake-edit {
+	background: var(--surface);
+	color: var(--ink);
+	border: none;
+	width: min(100vw, 450px);
+	max-width: 100vw;
+	border-radius: 24px;
+	padding: 22px;
+	margin: auto;
+	max-height: 92dvh;
+}
+.wake-edit::backdrop {
+	background: #1d120b66;
+}
+.wake-edit header button {
+	padding: 10px;
+}
+.wake-edit section,
+.wake-edit details {
+	border-top: 1px solid var(--line);
+	padding: 14px 0;
+}
+.wake-edit label {
+	min-height: 42px;
+	justify-content: start;
+}
+.wake-edit small,
+.wake-edit input[type="text"] {
+	margin-left: auto;
+}
+.wake-edit input {
+	accent-color: var(--k-warm);
+}
+.wake-edit input[type="text"] {
+	width: 98px;
+	font-size: 22px;
+	text-align: center;
+	border: 1px solid var(--line);
+}
+.wake-edit section > div {
+	gap: 2px;
+	margin-top: 12px;
+}
+.wake-edit [aria-pressed] {
+	flex: 1;
+	font-size: 13px;
+	padding: 12px 0;
+	border: 1px solid var(--line);
+	color: var(--ink-2);
+	background: none;
+	border-radius: 8px;
+}
+.wake-edit [aria-pressed="true"] {
+	border-color: var(--accent);
+	color: var(--accent);
+	background: var(--accent-wash);
+	font-weight: 600;
+}
+.wake-edit p {
+	margin: 10px 0;
+}
+.wake-edit summary {
+	cursor: pointer;
+}
+@media (max-width: 600px) {
+	.wake-edit {
+		margin: auto auto 0;
+		border-radius: 22px 22px 0 0;
+	}
+}

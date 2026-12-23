@@ -32,6 +32,7 @@ export function privacy() {
 			l.coordinator = hash(l.coordinator);
 		}
 		for (const r of Object.values(c.rooms)) {
+			if (r.wake) r.wake.lights = keys(r.wake.lights);
 			r.profile = hash(r.profile);
 		}
 		for (const g of Object.values(c.groups)) {
@@ -47,6 +48,10 @@ export function privacy() {
 	}
 	// The names an input carries outside MQTT.
 	function names(i: Input) {
+		if (i.type === "wake") {
+			i.room = hash(i.room);
+			if (i.changes.selected) i.changes.selected = i.changes.selected.map(hash);
+		}
 		if (i.type === "mode" && i.room) i.room = hash(i.room);
 		if (i.type === "config") config(i.config);
 		if ("light" in i) i.light = hash(i.light);
@@ -55,6 +60,17 @@ export function privacy() {
 		header(source: Header) {
 			const h = structuredClone(source);
 			config(h.config);
+			if (h.saved.wakes) {
+				h.saved.wakes = keys(h.saved.wakes);
+				for (const w of Object.values(h.saved.wakes)) {
+					if (w.changes.selected)
+						w.changes.selected = w.changes.selected.map(hash);
+					if (w.run) {
+						w.run.started = w.run.started.map(hash);
+						if (w.run.lit) w.run.lit = hash(w.run.lit);
+					}
+				}
+			}
 			// The config above is already merged with it.
 			delete h.saved.overlay;
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);

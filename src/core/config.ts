@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { profile, range, values } from "../curve";
+import { wake } from "./wake";
 
 export const offsetK = z.number().min(-1700).max(7300);
 const id = z.string().min(1);
@@ -65,7 +66,7 @@ export const config = z
 			.optional(),
 		verifiedModels: z.array(id).default([]),
 		profiles: map(profile),
-		rooms: map(z.object({ profile: id })),
+		rooms: map(z.object({ profile: id, wake: wake.optional() })),
 		lights: map(
 			z.object({
 				room: id,
@@ -84,8 +85,17 @@ export const config = z
 			if (!ok)
 				ctx.addIssue({ code: "custom", message: "Unknown binding", path });
 		};
-		for (const [k, r] of Object.entries(c.rooms))
+		for (const [k, r] of Object.entries(c.rooms)) {
 			check(Object.hasOwn(c.profiles, r.profile), ["rooms", k, "profile"]);
+			for (const light of Object.keys(r.wake?.lights ?? {}))
+				check(c.lights[light]?.room === k, [
+					"rooms",
+					k,
+					"wake",
+					"lights",
+					light,
+				]);
+		}
 		for (const [k, l] of Object.entries(c.lights))
 			check(Object.hasOwn(c.rooms, l.room), ["lights", k, "room"]);
 		for (const [k, g] of Object.entries(c.groups))

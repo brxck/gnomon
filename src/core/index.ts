@@ -121,7 +121,30 @@ function manualColour(c: Caps, prior: Report | undefined, next: Report) {
 const resends = (e: Event) => e.type === "calibrate" || e.type === "via";
 const capsAfter = (caps: Caps, e: Event): Caps =>
 	e.type === "via" ? { ...caps, ctVia: e.ctVia } : caps;
-export function reduce(previous: State, e: Event, now: number) {
+function wakePower(s: State, start?: boolean): Command | undefined {
+	const c = s.caps;
+	if (start && !s.stopping && !s.confirmed?.on) {
+		return {
+			power: true,
+			user: false,
+			transition: 0,
+			...(!s.overrides.brightnessPct
+				? { brightnessPct: s.desired.brightnessPct }
+				: {}),
+			...(!s.overrides.kelvin &&
+			(c.ctVia === "xy" || c.colourModes.includes("ct"))
+				? { kelvin: s.desired.kelvin }
+				: {}),
+		};
+	}
+	return undefined;
+}
+export function reduce(
+	previous: State,
+	e: Event,
+	now: number,
+	waking?: { values: Values; start: boolean },
+) {
 	const s: State = {
 		...previous,
 		claims: { ...previous.claims },
@@ -269,10 +292,10 @@ export function reduce(previous: State, e: Event, now: number) {
 		if (o && now >= o.until) delete s.overrides[a];
 		else if (o) manual[a] = o.value;
 	}
-	s.desired = target(s.profile, s.minute, s.sun, s.sleep, manual);
+	s.desired = desiredFor(s, manual, waking?.values);
 	s.desired.kelvin = calibrated(
 		s.desired.kelvin,
-		manual.kelvin === undefined ? s.cctOffsetK : 0,
+		colourOffset(s, manual),
 		c.kelvin,
 	);
 	if (!s.available) return done("unavailable");
@@ -301,6 +324,8 @@ export function reduce(previous: State, e: Event, now: number) {
 				transition: 0,
 			});
 	}
+	const power = wakePower(s, waking?.start);
+	if (power) return done("wake", power);
 	if (!s.confirmed || s.stopping) return done("waiting for power report");
 	const stage = !s.confirmed.on;
 	if (stage && !c.execute_if_off) return done("off");
@@ -342,4 +367,13 @@ export function reduce(previous: State, e: Event, now: number) {
 	if (!resend && last && now < last.when + last.asked.transition)
 		return done("transition");
 	return done(stage ? "pre-stage" : "drift", cmd);
+}
+
+function colourOffset(s: State, manual: Partial<Values>) {
+	return manual.kelvin === undefined ? s.cctOffsetK : 0;
+}
+function desiredFor(s: State, manual: Partial<Values>, wake?: Values) {
+	return wake
+		? { ...wake, ...manual }
+		: target(s.profile, s.minute, s.sun, s.sleep, manual);
 }

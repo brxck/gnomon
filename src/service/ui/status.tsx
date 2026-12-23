@@ -32,6 +32,7 @@ import { PreviewBar, preview, Scrubber } from "./scrub";
 import type { Store } from "./store";
 import { Axis, DayStrip, sunBars } from "./strip";
 import { Ticking } from "./tick";
+import { nextWake, WakeLine } from "./wake";
 
 const failure = signal<string | null>(null);
 
@@ -182,6 +183,13 @@ function NowCard({ store }: { store: Store }) {
 		: first
 			? [{ ...first, label: "Sunrise tomorrow", in: "" }]
 			: [];
+	const wake = nextWake(store);
+	if (wake) {
+		const i = rows.findIndex(
+			(r) => r.at + (upcoming.length ? 0 : 1440) > wake.order,
+		);
+		rows.splice(i < 0 ? rows.length : i, 0, wake);
+	}
 	const at = store.serviceNow();
 	const curveBars = samples
 		? bars(undefined, 0, { curve: samples, colour: true }).map((b) => ({
@@ -342,7 +350,12 @@ function LightRow({ store, id }: { store: Store; id: string }) {
 		return s?.kind === "light" && s.id === id;
 	}).value;
 	if (!light) return null;
-	const l = light.value;
+	const raw = light.value;
+	const w = store.rooms.get(raw.room)?.value.wake;
+	const l =
+		w?.run?.status === "waking" && w.selected.includes(id)
+			? { ...raw, target: raw.desired }
+			: raw;
 	const v = row(l, store.offset.value);
 	const { nb, nk, swatch, glow, pv, chgB, chgK } = rowValues(store, l, v);
 	const num = (
@@ -381,7 +394,19 @@ function LightRow({ store, id }: { store: Store; id: string }) {
 				<Swatch k={swatch} b={glow} />
 				<span class="name">{id}</span>
 				<span class="line2">
-					<St kind={v.status} word={v.word} more={v.more} />
+					{w?.run?.status === "waking" &&
+					w.selected.includes(id) &&
+					l.reported?.on &&
+					!l.holds.length ? (
+						<span class="wake-note">
+							Waking ·{" "}
+							{store.serviceNow() < w.run.at
+								? `to ${w.lights[id]?.brightnessPct ?? 100}% by ${w.at}`
+								: "into the curve"}
+						</span>
+					) : (
+						<St kind={v.status} word={v.word} more={v.more} />
+					)}
 				</span>
 				<span class="strip">
 					<LightStrip store={store} id={id} />
@@ -491,6 +516,7 @@ function RoomCard({
 					scope={id}
 					label={`${name} mode`}
 					mode={room.mode}
+					waking={room.wake?.run?.status === "waking"}
 					disabled={disabled}
 					items={[
 						["following", "Following", "Lights follow the curve"],
@@ -524,6 +550,9 @@ function RoomCard({
 					}
 				/>
 			</div>
+			{room.wake && (
+				<WakeLine store={store} id={id} lights={lights} w={room.wake} />
+			)}
 			<ul class="lights">
 				{lights.map((l) => (
 					<LightRow key={l} store={store} id={l} />

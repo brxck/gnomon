@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { axes, type State } from "../core";
 import { capabilities, ctVia } from "../core/config";
+import { run, wake } from "../core/wake";
 import { clamp, position, profile, type Sun, target, values } from "../curve";
 import type { Controller } from "./controller";
 import { lightHistory } from "./history";
+import { schedule } from "./schedule";
 import type { Decision } from "./session";
 
 export const mode = z.enum(["following", "sleep", "paused"]);
@@ -65,7 +67,20 @@ const light = z.object({
 	),
 });
 // since: when the mode last changed, or null if it hasn't since start-up.
-const room = z.object({ id: str, profile: str, mode, since: n.nullable() });
+const room = z.object({
+	wake: wake
+		.extend({
+			selected: z.array(str),
+			run: run.optional(),
+			next: n.optional(),
+			label: str,
+		})
+		.optional(),
+	id: str,
+	profile: str,
+	mode,
+	since: n.nullable(),
+});
 const house = z.object({
 	mode,
 	since: n.nullable(),
@@ -279,10 +294,22 @@ export function snapshot(
 			];
 		}),
 	);
+	function wakeStatus(id: string) {
+		const w = c.wake(id);
+		if (!w) return;
+		const { next, label } = schedule(w, c.now(), c.config.timezone);
+		return { ...w, next, label, run: structuredClone(c.wakes.get(id)?.run) };
+	}
 	const rooms = Object.fromEntries(
 		Object.entries(c.config.rooms).map(([id, r]) => [
 			id,
-			{ id, profile: r.profile, mode: current(id), since: since(id) },
+			{
+				id,
+				wake: wakeStatus(id),
+				profile: r.profile,
+				mode: current(id),
+				since: since(id),
+			},
 		]),
 	);
 	const lights = Object.fromEntries(

@@ -1,10 +1,12 @@
 import { type Command, type Event, initial, reduce, type State } from "../core";
 import { type Caps, type Config, type CtVia, xyWhite } from "../core/config";
 import { Bucket, Queue } from "../core/queue";
+import { minute as ms, ramp, type Settings, time } from "../core/wake";
 import { kelvinToXy, xyToKelvin } from "../core/xy";
-import { clamp, type Sun, type Values } from "../curve";
+import { clamp, type Sun, target, type Values } from "../curve";
 import { History } from "./history";
 import { logger } from "./logger";
+import { schedule } from "./schedule";
 
 const root = "zigbee2mqtt/";
 type Publish = (topic: string, value: unknown, retain?: boolean) => void;
@@ -122,6 +124,7 @@ export class Controller {
 		slot = 100,
 	) {
 		for (const room of Object.keys(config.rooms)) {
+			if (config.rooms[room]?.wake) this.wakes.set(room, { changes: {} });
 			this.switches.set(`sleep_${room}`, false);
 			this.switches.set(`adapt_${room}`, true);
 		}
@@ -145,6 +148,115 @@ export class Controller {
 				this.queues.set(l.coordinator, new Queue(new Bucket(slot)));
 		}
 	}
+
+	wakes = new Map<string, Settings>();
+	wake(room: string) {
+		const base = this.config.rooms[room]?.wake;
+		const saved = this.wakes.get(room);
+		if (!base || !saved) return;
+		return {
+			...base,
+			...saved.changes,
+			enabled: saved.changes.enabled ?? base.enabled,
+			days: saved.changes.days ?? base.days,
+			selected: saved.changes.selected ?? Object.keys(base.lights),
+		};
+	}
+	setWake(room: string, changes: Settings["changes"]) {
+		const saved = this.wakes.get(room);
+		if (
+			!saved ||
+			changes.selected?.some((id) => this.config.lights[id]?.room !== room)
+		)
+			return;
+		const stop =
+			saved.run?.status === "waking" &&
+			this.now() < saved.run.at &&
+			changes.enabled === false;
+		if (
+			saved.run?.status === "waking" &&
+			(changes.enabled === false ||
+				changes.at ||
+				changes.days ||
+				changes.selected)
+		) {
+			saved.run.status = "stopped";
+		}
+		saved.changes = {
+			...saved.changes,
+			...changes,
+			...(stop ? { enabled: true } : {}),
+		};
+		this.announceWake(room);
+		this.applyModes();
+	}
+	private announceWake(room: string) {
+		const w = this.wake(room);
+		if (!w) return;
+		this.publish(`gnomon/wake_${room}/state`, w.enabled ? "ON" : "OFF", true);
+		this.publish(`gnomon/time_${room}/state`, w.at ?? "", true);
+	}
+	private checkWakes() {
+		const now = this.now();
+		for (const [room, saved] of this.wakes) {
+			const w = this.wake(room);
+			if (!w) continue;
+			const old = saved.run;
+			if (old?.status === "waking" && now >= old.at + w.blendMinutes * ms)
+				old.status = "done";
+			const { due } = schedule(w, now, this.config.timezone);
+			if (due === undefined || (old && old.at >= due)) continue;
+			const lit = w.selected.find((id) => this.states.get(id)?.confirmed?.on);
+			const late =
+				now >= due || now >= due + (w.lateMinutes - w.rampMinutes + 1) * ms;
+			const status = late
+				? "missed"
+				: lit
+					? "skipped"
+					: this.modeOf(room) === "paused"
+						? "stopped"
+						: "waking";
+			saved.run = { at: due, status, lit, started: [] };
+			if (status === "waking" && this.modeOf(room) === "sleep")
+				this.mode("following", room);
+		}
+	}
+	private wakeTarget(
+		id: string,
+		room: string,
+		s: State,
+		event: Event,
+		now: number,
+	) {
+		const run = this.wakes.get(room)?.run;
+		if (run?.status !== "waking") return;
+		const w = this.wake(room);
+		if (!w?.enabled || !w.at || !w.selected.includes(id)) return;
+		const started = run.started.includes(id);
+		if (
+			!started &&
+			((event.type === "sent" && event.command.power) ||
+				(event.type === "report" && event.value.on) ||
+				("power" in event && event.power === false))
+		)
+			run.started.push(id);
+		const elapsed = (now - run.at) / ms;
+		if (elapsed >= w.blendMinutes || elapsed < -w.rampMinutes) return;
+		const at = Number(w.at.slice(0, 2)) * 60 + Number(w.at.slice(3));
+		const profile = event.type === "config" ? event.profile : s.profile;
+		const curve = target(
+			profile,
+			event.type === "tick" ? event.minute : s.minute,
+			this.sun,
+		);
+		return {
+			values: ramp(w, id, elapsed, target(profile, at, this.sun).kelvin, curve),
+			start:
+				!run.started.includes(id) &&
+				elapsed < 0 &&
+				elapsed < w.lateMinutes - w.rampMinutes + 1,
+		};
+	}
 	discover() {
 		const entity = (kind: string, id: string, extra: object) => {
 			const key = `gnomon_${id}`;
@@ -159,6 +271,15 @@ export class Controller {
 				true,
 			);
 		};
+		for (const room of this.wakes.keys()) {
+			entity("switch", `wake_${room}`, {
+				command_topic: `gnomon/wake_${room}/set`,
+			});
+			entity("text", `time_${room}`, {
+				command_topic: `gnomon/time_${room}/set`,
+				pattern: "([01][0-9]|2[0-3]):[0-5][0-9]",
+			});
+		}
 		for (const key of this.switches.keys())
 			entity("switch", key, { command_topic: `gnomon/${key}/set` });
 		for (const id of this.states.keys())
@@ -169,6 +290,7 @@ export class Controller {
 			});
 	}
 	announce() {
+		for (const room of this.wakes.keys()) this.announceWake(room);
 		for (const [key, on] of this.switches)
 			this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
 	}
@@ -178,7 +300,12 @@ export class Controller {
 			l = this.config.lights[id];
 		if (!s || !l) return;
 		const now = this.now();
-		const { state, commands, reasons } = reduce(s, event, now);
+		const { state, commands, reasons } = reduce(
+			s,
+			event,
+			now,
+			this.wakeTarget(id, l.room, s, event, now),
+		);
 		reasons.push(...note);
 		this.states.set(id, state);
 		let command = commands[0];
@@ -278,6 +405,7 @@ export class Controller {
 	}
 	tick(minute: number, sun = this.sun) {
 		this.sun = sun;
+		this.checkWakes();
 		this.history.clock(this.now(), minute);
 		for (const id of this.states.keys()) {
 			this.pass(id, { type: "tick", minute, sun: this.sun });
@@ -347,6 +475,9 @@ export class Controller {
 		this.applyModes();
 	}
 	private applyModes() {
+		for (const [room, saved] of this.wakes)
+			if (saved.run?.status === "waking" && this.modeOf(room) !== "following")
+				saved.run.status = "stopped";
 		this.syncModes();
 		for (const [id, l] of Object.entries(this.config.lights))
 			this.pass(id, {
@@ -408,10 +539,25 @@ export class Controller {
 			)
 				this.models.set(d.friendly_name, d.model_id);
 	}
+	private receiveWake(
+		id: string,
+		op: string | undefined,
+		value: unknown,
+		retained: boolean,
+	) {
+		if (op === "set" && !retained) {
+			if (id.startsWith("wake_") && (value === "ON" || value === "OFF"))
+				this.setWake(id.slice(5), { enabled: value === "ON" });
+			const parsed = time.safeParse(value);
+			if (id.startsWith("time_") && parsed.success)
+				this.setWake(id.slice(5), { at: parsed.data });
+		}
+	}
 	receive(topic: string, value: unknown, retained = false) {
 		const [prefix, id, op, extra] = topic.split("/");
 		if (!id || extra !== undefined) return;
 		if (prefix === "gnomon") {
+			this.receiveWake(id, op, value, retained);
 			if (op === "set" && !retained && (value === "ON" || value === "OFF"))
 				this.toggle(id, value === "ON");
 			return;

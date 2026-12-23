@@ -85,6 +85,7 @@ if (typeof document !== "undefined") {
 	});
 }
 export function ModeControl(p: {
+	waking?: boolean;
 	scope: string;
 	label: string;
 	mode: Mode;
@@ -94,13 +95,13 @@ export function ModeControl(p: {
 	extra?: ComponentChildren;
 }) {
 	const open = openMenu.value === p.scope && !p.disabled;
-	const m = MODES[p.mode];
+	const m = p.waking ? { word: "Waking", icon: "sun" as const } : MODES[p.mode];
 	return (
 		<div class="menu-wrap">
 			<button
 				type="button"
 				class="mode"
-				data-s={p.mode}
+				data-s={p.waking ? "waking" : p.mode}
 				aria-haspopup="menu"
 				aria-expanded={open}
 				aria-controls={`menu-${p.scope}`}
