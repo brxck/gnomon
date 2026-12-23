@@ -149,12 +149,16 @@
 	flex: 1;
 	font-size: 13px;
 	padding: 12px 0;
-	background: var(--surface-2);
+	border: 1px solid var(--line);
+	color: var(--ink-2);
+	background: none;
 	border-radius: 8px;
 }
 .wake-edit [aria-pressed="true"] {
-	background: var(--ink);
-	color: var(--surface);
+	border-color: var(--accent);
+	color: var(--accent);
+	background: var(--accent-wash);
+	font-weight: 600;
 }
 .wake-edit p {
 	margin: 10px 0;
