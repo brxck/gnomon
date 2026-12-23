@@ -1,0 +1,250 @@
+import { expect, test } from "bun:test";
+import { config } from "../src/core/config";
+import { Controller } from "../src/service/controller";
+import { color, House, white } from "../src/sim/house";
+import { converge, fuzz, invariants } from "../src/sim/scenario";
+
+function start(h: House, stage = false) {
+	const cfg = config.parse({
+		verifiedModels: ["Hue White Ambiance"],
+		profiles: { day: {} },
+		rooms: {
+			a: { profile: "day", sleepEntity: "a" },
+			b: { profile: "day", sleepEntity: "b" },
+		},
+		lights: Object.fromEntries(
+			[...h.bulbs].map(([id, b]) => [
+				id,
+				{
+					room: id === "other" ? "b" : "a",
+					coordinator: "radio",
+					capabilities: {
+						kelvin: b.caps.kelvin,
+						colourModes: b.caps.colourModes,
+						miredStep: 1,
+						brightnessStep: 1,
+						reportLatencyMs: b.caps.reportLatencyMs,
+						execute_if_off: stage,
+					},
+				},
+			]),
+		),
+		groups: Object.fromEntries(
+			[...h.groups].map(([topic, lights]) => [topic, { topic, lights }]),
+		),
+		remotes: h.groups.has("pair")
+			? {
+					button: {
+						on: { group: "pair", power: true },
+						off: { group: "pair", power: false },
+						down_press: { light: "lamp", step: -10 },
+						hold: { light: "lamp", step: -5, repeatMs: 250 },
+						release: { light: "lamp", stop: true },
+						scene: { room: "a", sleep: "toggle" },
+					},
+				}
+			: {},
+	});
+	const c = new Controller(
+		cfg,
+		(topic, value, retain) =>
+			h.mqtt.publish(topic, value, { retain, context: "self" }),
+		() => h.clock.now,
+		0,
+		{ sunrise: 360, sunset: 1080 },
+		() => {},
+	);
+	const stop = h.mqtt.subscribe("#", (p) => {
+		if (p.context !== "self" || !p.topic.endsWith("/set"))
+			c.receive(p.topic, p.payload, p.retain);
+	});
+	let running = true;
+	function pump() {
+		if (!running) return;
+		c.flush();
+		h.at(h.clock.now + 25, pump);
+	}
+	pump();
+	c.discover();
+	return {
+		c,
+		stop: () => {
+			running = false;
+			stop();
+		},
+	};
+}
+function safe(c: Controller, h: House, off = false) {
+	invariants(h, "lamp", {
+		off,
+		override: Boolean(
+			Object.keys(c.states.get("lamp")?.overrides ?? {}).length,
+		),
+		userAction: false,
+	});
+}
+test("late echo and mode drift never claim user intent", () => {
+	for (const mode of ["xy", "hs", "ct"] as const) {
+		const h = new House();
+		h.light("lamp", { ...color, mode, reportLatencyMs: 5500 });
+		const { c } = start(h);
+		h.at(6000, () => c.tick(0)).run(11900, () => safe(c, h));
+		expect(h.attempts).toHaveLength(1);
+		expect(c.states.get("lamp")?.claims.brightnessPct?.confirmed).toBeDefined();
+	}
+});
+test("fade cannot resurrect a light", () => {
+	const h = new House();
+	h.light("lamp");
+	const { c } = start(h);
+	h.at(1400, () =>
+		h.mqtt.publish("zigbee2mqtt/lamp/set", { state: "OFF", transition: 0.55 }),
+	)
+		.at(1500, () => c.tick(720))
+		.run(3000, () => safe(c, h, h.clock.now >= 1960));
+	expect(h.bulbs.get("lamp")?.value.on).toBeFalse();
+});
+test("burst coalesces and press jumps ahead of drift", () => {
+	const h = new House();
+	for (let i = 0; i < 20; i++) h.light(String(i));
+	h.light("lamp", {}, false);
+	h.light("second", {}, false);
+	h.group("pair", "lamp", "second");
+	const r = h.remote("button");
+	const { c } = start(h);
+	h.at(150, () => c.tick(0))
+		.at(160, () => r.switch(true))
+		.run(3100, () => safe(c, h));
+	expect(h.attempts[1]).toMatchObject({ name: "pair", set: { state: "ON" } });
+	expect(h.attempts[1]?.at).toBeLessThan(265);
+	expect(
+		[...h.bulbs.values()].every((b) => b.value.brightnessPct === 20),
+	).toBeTrue();
+});
+test("bound turn-on uses staged colour immediately", () => {
+	const h = new House();
+	const b = h.light("lamp", {}, false);
+	h.group("pair", "lamp");
+	const r = h.remote("button", "pair");
+	const { c } = start(h, true);
+	h.run(299, () => safe(c, h, true));
+	h.at(300, () => r.switch(true)).run(301);
+	expect(b.value.on).toBeTrue();
+	expect(b.value.kelvin).toBeLessThan(2210);
+	converge(h, 1, 1000, () => b.value.brightnessPct === 20);
+	h.run(1301);
+});
+test("small adjustment survives drift and unavailability until off", () => {
+	const h = new House();
+	const b = h.light("lamp");
+	const { c } = start(h);
+	h.run(1400);
+	h.mqtt.publish("zigbee2mqtt/lamp/set", { brightness: 61 });
+	h.run(1800);
+	c.receive("zigbee2mqtt/lamp/availability", "offline");
+	c.tick(720);
+	c.receive("zigbee2mqtt/lamp/availability", "online");
+	h.run(3000);
+	expect(b.value.brightnessPct).toBe(24);
+	expect(b.value.kelvin).toBeGreaterThan(5400);
+	h.mqtt.publish("zigbee2mqtt/lamp/set", { state: "OFF" });
+	h.run(3300);
+	expect(c.states.get("lamp")?.overrides).toEqual({});
+});
+test("continuous adaptation, room sleep and pause", () => {
+	const h = new House();
+	const a = h.light("lamp"),
+		b = h.light("other");
+	const { c } = start(h);
+	h.run(1000);
+	c.tick(720);
+	h.run(2000);
+	expect(a.value.brightnessPct).toBe(100);
+	c.receive("gnomon/sleep_a/set", "ON");
+	h.run(3000);
+	expect(a.value.brightnessPct).toBe(5);
+	expect(b.value.brightnessPct).toBe(100);
+	c.receive("gnomon/pause/set", "ON");
+	c.tick(0);
+	h.run(4000);
+	expect(b.value.brightnessPct).toBe(100);
+});
+test("restart from retained state ignores retained presses", () => {
+	const h = new House();
+	h.light("lamp", {}, false);
+	h.group("pair", "lamp");
+	const first = start(h);
+	h.run(500);
+	first.c.toggle("sleep_a", true);
+	first.stop();
+	h.mqtt.publish("zigbee2mqtt/lamp", { state: "OFF" }, { retain: true });
+	h.mqtt.publish("zigbee2mqtt/button", { action: "on" }, { retain: true });
+	const { c } = start(h);
+	h.run(1500);
+	expect(c.states.get("lamp")).toMatchObject({
+		sleep: true,
+		confirmed: { on: false },
+	});
+	expect(h.attempts).toHaveLength(0);
+});
+test("hold repeats until release", () => {
+	const h = new House();
+	const b = h.light("lamp");
+	h.group("pair", "lamp");
+	const { c } = start(h);
+	h.run(1000);
+	c.action("button", "hold");
+	h.run(1400);
+	c.action("button", "release");
+	h.run(2200);
+	expect(b.value.brightnessPct).toBe(10);
+});
+test("seeded bound interleavings with loss and jitter", () => {
+	for (let seed = 1; seed <= 100; seed++) {
+		let service: Controller | undefined;
+		fuzz(
+			seed,
+			80,
+			5000,
+			(h) => {
+				h.light("lamp", { ...white, drop: 0.3, jitter: 300 });
+				h.group("pair", "lamp");
+				const r = h.remote("bound", "pair");
+				service = start(h).c;
+				return [
+					() => r.switch(true),
+					() => r.switch(false),
+					() => r.dimmer("down"),
+				];
+			},
+			(h) => {
+				if (service) safe(service, h);
+				if (h.attempts.at(-1)?.set.state) throw Error("Adaptive power");
+			},
+		);
+	}
+});
+test("model verification blocks staging on other devices", () => {
+	const h = new House();
+	h.light("lamp", color, false);
+	start(h, true);
+	h.run(1000);
+	expect(h.attempts).toHaveLength(0);
+});
+test("shared drift uses native group and manual colour splits it", () => {
+	const h = new House();
+	h.light("lamp");
+	h.light("other");
+	h.group("pair", "lamp", "other");
+	const { c } = start(h);
+	h.run(1000);
+	expect(h.attempts).toHaveLength(1);
+	expect(h.attempts[0]).toMatchObject({ name: "pair", set: { state: null } });
+	h.mqtt.publish("zigbee2mqtt/lamp/set", { color_temp: 400 });
+	h.run(1400);
+	c.tick(720);
+	h.run(2400);
+	expect(h.bulbs.get("lamp")?.value.kelvin).toBe(2500);
+	expect(h.bulbs.get("lamp")?.value.brightnessPct).toBe(100);
+	expect(h.bulbs.get("other")?.value.kelvin).toBeGreaterThan(5400);
+});

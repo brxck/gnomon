@@ -1,0 +1,306 @@
+import { type Command, type Event, initial, reduce, type State } from "../core";
+import type { Config } from "../core/config";
+import { Bucket, Queue } from "../core/queue";
+import { clamp, type Sun, type Values } from "../curve";
+
+const root = "zigbee2mqtt/";
+type Publish = (topic: string, value: unknown, retain?: boolean) => void;
+function decode(p: Record<string, unknown>) {
+	const v: Partial<Values> = {};
+	if (typeof p.brightness === "number" && p.brightness > 0)
+		v.brightnessPct = clamp(p.brightness / 2.54, 1, 100);
+	if (typeof p.color_temp === "number" && p.color_temp > 0)
+		v.kelvin = 1e6 / p.color_temp;
+	return v;
+}
+function encode(c: Command) {
+	return {
+		...(c.power !== undefined
+			? { state: c.power ? "ON" : "OFF" }
+			: c.brightnessPct
+				? { state: null }
+				: {}),
+		...(c.brightnessPct
+			? { brightness: Math.round(c.brightnessPct * 2.54) }
+			: {}),
+		...(c.stage ? { color_options: { execute_if_off: true } } : {}),
+		...(c.kelvin ? { color_temp: Math.round(1e6 / c.kelvin) } : {}),
+		transition: c.transition / 1000,
+	};
+}
+export class Controller {
+	states = new Map<string, State>();
+	queues = new Map<string, Queue>();
+	switches = new Map<string, boolean>([
+		["pause", false],
+		["sleep", false],
+	]);
+	log: unknown[] = [];
+	holds = new Map<
+		string,
+		{ step: number; next: number; period: number; end: number }
+	>();
+	constructor(
+		readonly config: Config,
+		readonly publish: Publish,
+		readonly now: () => number,
+		minute: number,
+		readonly sun: Sun,
+		readonly output: (entry: unknown) => void = console.log,
+		slot = 100,
+	) {
+		for (const room of Object.keys(config.rooms)) {
+			this.switches.set(`sleep_${room}`, false);
+			this.switches.set(`adapt_${room}`, true);
+		}
+		for (const [id, l] of Object.entries(config.lights)) {
+			const profile = config.profiles[config.rooms[l.room]?.profile ?? ""];
+			if (!profile) throw Error("Unknown profile");
+			this.states.set(
+				id,
+				initial(
+					profile,
+					{ ...l.capabilities, execute_if_off: false },
+					minute,
+					sun,
+				),
+			);
+			if (!this.queues.has(l.coordinator))
+				this.queues.set(l.coordinator, new Queue(new Bucket(slot)));
+		}
+	}
+	discover() {
+		const entity = (kind: string, id: string, extra: object) => {
+			const key = `gnomon_${id}`;
+			this.publish(
+				`homeassistant/${kind}/${key}/config`,
+				{
+					name: `Gnomon ${id}`,
+					unique_id: key,
+					state_topic: `gnomon/${id}/state`,
+					...extra,
+				},
+				true,
+			);
+		};
+		for (const key of this.switches.keys())
+			entity("switch", key, { command_topic: `gnomon/${key}/set` });
+		for (const id of this.states.keys())
+			entity("sensor", `target_${id}`, {
+				value_template: "{{ value_json.kelvin | round }}",
+				unit_of_measurement: "K",
+				json_attributes_topic: `gnomon/target_${id}/state`,
+			});
+	}
+	announce() {
+		for (const [key, on] of this.switches)
+			this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
+	}
+	pass(id: string, event: Event) {
+		const s = this.states.get(id),
+			l = this.config.lights[id];
+		if (!s || !l) return;
+		const now = this.now();
+		const { state, commands, reasons } = reduce(s, event, now);
+		this.states.set(id, state);
+		let command = commands[0];
+		if (event.type !== "sent") {
+			if (
+				!command?.user &&
+				(this.switches.get("pause") || !this.switches.get(`adapt_${l.room}`))
+			) {
+				command = undefined;
+				reasons.push("paused");
+			}
+			this.queues.get(l.coordinator)?.update(id, command);
+		}
+		const entry = {
+			at: now,
+			id,
+			event: event.type,
+			reasons,
+			command: event.type === "sent" ? event.command : command,
+		};
+		this.log.push(entry);
+		if (this.log.length > 512) this.log.shift();
+		this.output(entry);
+	}
+	tick(minute: number) {
+		for (const id of this.states.keys()) {
+			this.pass(id, { type: "tick", minute, sun: this.sun });
+			this.publish(
+				`gnomon/target_${id}/state`,
+				this.states.get(id)?.desired,
+				true,
+			);
+		}
+	}
+	toggle(key: string, on: boolean, restore = false) {
+		if (!this.switches.has(key)) return;
+		this.switches.set(key, on);
+		if (!restore) this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
+		for (const [id, l] of Object.entries(this.config.lights))
+			this.pass(id, {
+				type: "sleep",
+				sleep: Boolean(
+					this.switches.get("sleep") || this.switches.get(`sleep_${l.room}`),
+				),
+			});
+	}
+	step(id: string, delta: number) {
+		const s = this.states.get(id);
+		if (!s?.confirmed?.on) return;
+		const base =
+			s.overrides.brightnessPct?.value ??
+			s.confirmed.brightnessPct ??
+			s.desired.brightnessPct;
+		this.pass(id, {
+			type: "remote",
+			set: { brightnessPct: clamp(base + delta, 1, 100) },
+		});
+	}
+	action(remote: string, key: string) {
+		const a = this.config.remotes[remote]?.[key];
+		if (!a || "haAction" in a) return;
+		if ("room" in a)
+			this.toggle(`sleep_${a.room}`, !this.switches.get(`sleep_${a.room}`));
+		else if ("group" in a) {
+			for (const id of this.config.groups[a.group]?.lights ?? []) {
+				this.holds.delete(id);
+				this.pass(id, { type: "remote", power: a.power, set: {} });
+			}
+		} else {
+			this.holds.delete(a.light);
+			if ("set" in a) this.pass(a.light, { type: "remote", set: a.set });
+			if ("step" in a) {
+				this.step(a.light, a.step);
+				if (a.repeatMs)
+					this.holds.set(a.light, {
+						step: a.step,
+						next: this.now() + a.repeatMs,
+						period: a.repeatMs,
+						end: this.now() + 10000,
+					});
+			}
+		}
+	}
+	receive(topic: string, value: unknown, retained = false) {
+		const [prefix, id, op, extra] = topic.split("/");
+		if (!id || extra !== undefined) return;
+		if (prefix === "gnomon") {
+			if (
+				((op === "set" && !retained) || (op === "state" && retained)) &&
+				(value === "ON" || value === "OFF")
+			)
+				this.toggle(id, value === "ON", retained);
+			return;
+		}
+		if (prefix !== "zigbee2mqtt") return;
+		if (topic === "zigbee2mqtt/bridge/devices" && Array.isArray(value)) {
+			const verified = new Set(
+				value
+					.filter((d) => this.config.verifiedModels.includes(d?.model_id))
+					.map((d) => d.friendly_name),
+			);
+			for (const [name, state] of this.states) {
+				state.caps.execute_if_off =
+					verified.has(name) &&
+					Boolean(this.config.lights[name]?.capabilities.execute_if_off);
+				this.pass(name, { type: "tick", minute: state.minute, sun: this.sun });
+			}
+			return;
+		}
+		const p = (value && typeof value === "object" ? value : {}) as Record<
+			string,
+			unknown
+		>;
+		if (op === "availability") {
+			const status = p.state ?? value;
+			if (status === "online" || status === "offline")
+				this.pass(id, { type: "availability", available: status === "online" });
+		} else if (op === "set" && !retained) {
+			const group = Object.values(this.config.groups).find(
+				(g) => g.topic === id,
+			);
+			for (const member of group?.lights ?? [id]) {
+				this.pass(member, {
+					type: "external",
+					power:
+						p.state === "ON" ? true : p.state === "OFF" ? false : undefined,
+					set: decode(p),
+				});
+			}
+		} else if (!op) {
+			if (!retained && typeof p.action === "string") this.action(id, p.action);
+			if (p.state === "ON" || p.state === "OFF") {
+				const at =
+					typeof p.last_seen === "number"
+						? p.last_seen
+						: typeof p.last_seen === "string"
+							? Date.parse(p.last_seen)
+							: NaN;
+				this.pass(id, {
+					type: "report",
+					at: Number.isFinite(at) ? at : this.now(),
+					value: { on: p.state === "ON", ...decode(p) },
+				});
+			}
+		}
+	}
+	flush() {
+		const now = this.now();
+		for (const [id, h] of this.holds) {
+			if (now >= h.end) this.holds.delete(id);
+			else if (now >= h.next) {
+				this.step(id, h.step);
+				h.next = now + h.period;
+			}
+		}
+		for (const q of this.queues.values()) {
+			const item = q.pop(now);
+			if (!item) continue;
+			const { id, command } = item;
+			let topic = id,
+				members = [id];
+			if (command.user && command.power !== undefined) {
+				const group = Object.values(this.config.groups).find(
+					(g) =>
+						g.lights[0] === id &&
+						g.lights.every(
+							(m) => !Object.keys(this.states.get(m)?.overrides ?? {}).length,
+						) &&
+						q.takeMatchingUsers(g.lights.slice(1), command),
+				);
+				if (group) {
+					topic = group.topic;
+					members = group.lights;
+				}
+			} else if (!command.user) {
+				const group = Object.values(this.config.groups).find(
+					(g) =>
+						g.lights.includes(id) &&
+						g.lights.every((m) => {
+							const state = this.states.get(m);
+							return (
+								state &&
+								JSON.stringify(state.desired) ===
+									JSON.stringify(this.states.get(id)?.desired) &&
+								!Object.keys(state.overrides).length &&
+								(m === id ||
+									JSON.stringify(q.pending(m)) === JSON.stringify(command))
+							);
+						}),
+				);
+				if (group) {
+					topic = group.topic;
+					members = group.lights;
+				}
+			}
+			this.publish(`${root + topic}/set`, encode(command));
+			for (const member of members) {
+				q.update(member);
+				this.pass(member, { type: "sent", command });
+			}
+		}
+	}
+}

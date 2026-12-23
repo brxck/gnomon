@@ -14,6 +14,21 @@ export class Bucket {
 export class Queue {
 	private users: { id: string; command: Command }[] = [];
 	private drift = new Map<string, Command>();
+	takeMatchingUsers(ids: string[], command: Command) {
+		if (
+			!ids.every(
+				(id, i) =>
+					this.users[i]?.id === id &&
+					JSON.stringify(this.users[i]?.command) === JSON.stringify(command),
+			)
+		)
+			return false;
+		this.users.splice(0, ids.length);
+		return true;
+	}
+	pending(id: string) {
+		return this.drift.get(id);
+	}
 	constructor(readonly bucket: Bucket) {}
 	update(id: string, command?: Command) {
 		if (!command || command.user) this.drift.delete(id);

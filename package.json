@@ -7,6 +7,7 @@
 		"format": "biome check --write ."
 	},
 	"dependencies": {
+		"mqtt": "5.14.1",
 		"zod": "4.1.12"
 	},
 	"devDependencies": {

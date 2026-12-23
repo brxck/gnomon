@@ -16,7 +16,7 @@ export type Event =
 	| { type: "availability"; available: boolean }
 	| { type: "sleep"; sleep: boolean }
 	| {
-			type: "remote" | "ha";
+			type: "remote" | "ha" | "external";
 			context?: string;
 			set: Patch;
 			power?: boolean;
@@ -133,11 +133,12 @@ export function reduce(previous: State, e: Event, now: number) {
 			}
 			break;
 		}
+		case "external":
 		case "ha":
 		case "remote": {
 			s.retry = undefined;
 			if (e.power !== undefined) s.stopping = !e.power;
-			if (e.type === "remote" || e.context) {
+			if (e.type !== "ha" || e.context) {
 				for (const a of axes) {
 					const value = e.set[a];
 					if (value !== undefined)
