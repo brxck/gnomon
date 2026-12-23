@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Wake mocks</title>
+<link rel="stylesheet" href="../ui-v3/gnomon.css">
+<link rel="stylesheet" href="wake.css">
+<body>
+<header class="bar"><a class="brand" href="index.html" id="brand">Gnomon</a><nav aria-label="Theme"><a href="?theme=light" id="tl">Light</a><a href="?theme=dark" id="td">Dark</a></nav></header>
+<main class="index">
+<div><h1>Wake · UI mocks</h1><p class="muted" style="max-width:68ch;margin-top:6px">A sunrise wake-up per room, drawn on the v3 design. Before the wake time the room’s wake lights rise from 1% on a slow-start curve, then blend into the live curve. Static mocks of the simulator’s fictional house; 07:00 is an example time. Add <code>?theme=dark</code> or <code>?theme=light</code>. Notes, settings and questions are in <code>NOTES.md</code>.</p></div>
+<h2>Status</h2>
+<div class="index-grid">
+<a class="card" href="status-wake-on.html"><b>Wake on</b><p>The evening before. The wake line under the Bedroom header: time, lights, days, on/off. The next wake is in Coming up.</p></a>
+<a class="card" href="status-wake-off.html"><b>Wake off</b><p>The line stays, greyed, so it can be turned back on. Nothing in Coming up.</p></a>
+<a class="card" href="edit.html"><b>Wake editor</b><p>Tap the time: on/off, a time field, days, which lights wake.</p></a>
+<a class="card" href="edit.html?advanced=1"><b>Editor, Advanced open</b><p>The config.json-only settings, read-only, with their keys.</p></a>
+<a class="card" href="waking.html"><b>Waking</b><p>06:44. Mode reads Waking, the line counts down, rows show live wake values.</p></a>
+<a class="card" href="waking-sheet.html"><b>Waking, light sheet</b><p>Now and at 07:00, the Wake section, the Today strip with the ramp.</p></a>
+<a class="card" href="blend.html"><b>Blending</b><p>07:08. Past the wake time, blending into the curve until 07:15.</p></a>
+<a class="card" href="held.html"><b>Held mid-ramp</b><p>The Bedside lamp was dimmed by hand, so it’s held; the Ceiling keeps waking.</p></a>
+<a class="card" href="skipped.html"><b>Skipped, already lit</b><p>The Ceiling was on at 06:30, so wake didn’t start.</p></a>
+<a class="card" href="missed.html"><b>Missed</b><p>Gnomon was stopped until 07:21, more than 15 minutes late, so wake was skipped.</p></a>
+</div>
+<h2>Timeline and Curve</h2>
+<div class="index-grid">
+<a class="card" href="timeline.html"><b>Day timeline</b><p>The wake band, start tick and ramp line on each woken light’s strip, wake events in the log.</p></a>
+<a class="card" href="curve.html"><b>Curve</b><p>The wake window as a band on the morning, and Bedroom wake in Moments.</p></a>
+</div>
+</main>
+<script type="module">
+import { mark } from "../ui-v3/v3.js";
+
+document.getElementById("brand").insertAdjacentHTML("afterbegin", mark(420, { sunrise: 372, sunset: 1084 }));
+const t = new URLSearchParams(location.search).get("theme");
+if (t) {
+	document.documentElement.dataset.theme = t;
+	for (const a of document.querySelectorAll("main a")) a.href += `${a.href.includes("?") ? "&" : "?"}theme=${t}`;
+	document.getElementById({ dark: "td", light: "tl" }[t] ?? "tl").setAttribute("aria-current", "page");
+}
+</script>
+</body>
+</html>

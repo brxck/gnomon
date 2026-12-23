@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Day timeline (wake)</title>
+<link rel="stylesheet" href="../ui-v3/gnomon.css">
+<link rel="stylesheet" href="wake.css">
+<body>
+<script type="module">
+// The v3 day timeline with this morning's Bedroom wake: a wake band and tick
+// on each woken light's strip, the ramp's shape inside the band, and wake
+// events in the log.
+import { st, timeline } from "../ui-v3/mock.js";
+import { model as v3 } from "../ui-v3/timeline-data.js";
+import { bedroom, curveAt, wake, wakeAt, wakeStrip } from "./wake.js";
+
+const S = wake.at - wake.rampMinutes;
+const E = wake.at + wake.blendMinutes;
+const offAt = 460;
+const model = { ...v3, rooms: v3.rooms.map((r) => ({ ...r, lights: [...r.lights] })) };
+const bed = model.rooms.find((r) => r.id === "bedroom");
+const [ceil, bedside] = bedroom();
+const wakeEvents = (l, k0) => [
+	{ at: S, kind: "sun", label: `Wake started at 1% · ${k0.toLocaleString("en-GB")} K${k0 > wake.startKelvin ? ", the bulb’s warmest" : ""}` },
+	{ at: wake.at, kind: "sun", label: `Wake time: ${l.endPct ?? 100}%, blending into the curve` },
+	{ at: E, kind: "sun", label: "Wake done: following the curve" },
+	{ at: offAt, kind: "switch", label: "Bedroom remote: off" },
+];
+const bi = bed.lights.findIndex((l) => l.id === "bedside");
+const ci = bed.lights.findIndex((l) => l.id === "ceiling");
+bed.lights[bi] = { ...bed.lights[bi], commands: 31, summary: "31 commands, woken 06:30, sleep from 22:30", on: [[S, offAt], ...bed.lights[bi].on], events: [...wakeEvents(bedside, 2200), ...bed.lights[bi].events] };
+bed.lights[ci] = { ...bed.lights[ci], caps: "2,000–6,500 K · pre-stages", commands: 36, on: [[S, offAt]], events: [...wakeEvents(ceil, 2000), ...bed.lights[ci].events] };
+model.summary = `<ul class="facts"><li>${st("sun", "Bedroom wake 07:00")}</li><li>${st("command", "180 commands")}</li><li>${st("switch", "15 switch presses")}</li><li>${st("hold", "2 holds")}</li><li>${st("sleep", "Sleep 22:30")}</li><li>${st("cal", "1 calibration")}</li><li><a href="../ui-v3/timeline-problems.html">${st("bad", "5 problems")}</a></li></ul>`;
+timeline(model, "all");
+
+// Replace the woken lights' strips: the wake isn't the curve, so the strip
+// is drawn from the wake values.
+const sleepFrom = 1350;
+const val = (l, evening) => (t) => {
+	if (t >= S && t < offAt) return t <= E ? wakeAt(l, t) : curveAt(l, t);
+	for (const [a, b] of evening) if (t >= a && t < b) return t >= sleepFrom ? { b: 5, k: 2200 } : curveAt(l, t);
+	return null;
+};
+for (const [id, l, evening] of [["bedside", bedside, [[1320, 1425]]], ["ceiling", ceil, []]]) {
+	const row = document.getElementById(`l-bedroom-${id}`);
+	row.querySelector(".tl-strip").innerHTML = wakeStrip(l, {
+		now: 1440,
+		report: true,
+		val: val(l, evening),
+		bands: [{ from: S, to: E, cls: "wk" }, { from: sleepFrom, to: 1440, cls: "sl" }],
+		ticks: [{ at: S, kind: "wake" }, { at: offAt, kind: "ev" }, ...evening.flatMap(([a, b]) => [{ at: a, kind: "ev" }, { at: b, kind: "ev" }])],
+		rampLine: [S, wake.at],
+		label: `${l.name}: woken 06:30 to 07:15`,
+	});
+	row.querySelector(".facts").insertAdjacentHTML("afterbegin", `<li>${st("sun", "Wake 06:30–07:15")}</li>`);
+}
+document.querySelector(".legend-key").insertAdjacentHTML("beforeend", '<li><i class="k-wake"></i>Wake</li><li><i class="k-tick wake"></i>Wake start</li>');
+// Open the Bedroom's logs and bring the room to the top.
+for (const d of document.querySelectorAll("#room-bedroom details")) d.open = true;
+const main = document.querySelector("main.tl");
+main.insertBefore(document.getElementById("room-bedroom"), main.querySelector(".tl-room"));
+</script>
+</body>
+</html>

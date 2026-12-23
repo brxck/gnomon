@@ -1,0 +1,268 @@
+/* Wake mocks: the few rules wake adds on top of ../ui-v3/gnomon.css.
+   v3 tokens only. Wake's colour is the warm end of the strip ramp
+   (--k-warm), the sunrise tint of the palette; its wash is --peach. */
+:root {
+	--wake: var(--k-warm);
+	--wake-wash: color-mix(in oklab, var(--peach) 45%, transparent);
+	--wake-band: color-mix(in oklab, var(--amber) 18%, transparent);
+}
+
+/* Status component and mode button: the word stays ink, the sun is warm */
+.st[data-s="sun"] {
+	color: var(--ink);
+}
+.st[data-s="sun"] .ico,
+.mode[data-s="waking"] .ico[data-k="sun"],
+.wake-line .ico[data-k="sun"],
+.events .ico[data-k="sun"],
+.elog .ico[data-k="sun"],
+.wk-moment .ico,
+.ico-lg.wk {
+	color: var(--wake);
+}
+.mode[data-s="waking"] {
+	background: var(--wake-wash);
+	border-color: transparent;
+	color: var(--ink);
+}
+
+/* The room's wake line, between the header and the lights */
+.wake-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 4px 16px;
+	border-bottom: 1px solid var(--line);
+	font-size: 14px;
+	line-height: 20px;
+}
+.wake-line > .ico {
+	width: 14px;
+	height: 14px;
+	flex: none;
+}
+.wl-word {
+	font-weight: 600;
+	flex: none;
+}
+.wake-line .wl-time {
+	margin: 0 0 0 -4px;
+	font-size: 14px;
+	color: var(--ink);
+	flex: none;
+}
+.wl-more {
+	flex: 1;
+	min-width: 0;
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--ink-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.wl-sw {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	flex: none;
+	cursor: pointer;
+}
+.wl-sw input,
+.wl-on input,
+.wl-row input {
+	accent-color: var(--accent);
+	width: 18px;
+	height: 18px;
+	margin: 0;
+}
+.wake-line[data-w="off"] .wl-word,
+.wake-line[data-w="off"] .wl-time,
+.wake-line[data-w="off"] .ico {
+	color: var(--ink-3);
+}
+.wake-line[data-w="missed"] > .ico {
+	color: var(--warn-ink);
+}
+/* Ramp progress: a thin bar, the strip ramp's warm end */
+.wl-bar {
+	width: 56px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--line);
+	overflow: hidden;
+	flex: none;
+}
+.wl-bar i {
+	display: block;
+	height: 100%;
+	background: var(--wake);
+}
+
+/* Coming up: the next wake as a moment */
+.wk-moment > :first-child {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.wk-moment .ico {
+	width: 14px;
+	height: 14px;
+}
+
+/* Strips: the wake window and the ramp's real shape */
+.dstrip .bd.wk {
+	fill: var(--wake-band);
+}
+.dstrip .wk-line {
+	fill: none;
+	stroke: var(--wake);
+	stroke-width: 1.5;
+}
+.dstrip .t-wake {
+	stroke: var(--wake);
+	stroke-width: 2;
+}
+.strip-key .k-wake {
+	background: var(--wake-band);
+	box-shadow: inset 0 0 0 1px var(--wake);
+}
+.strip-key .k-tick.wake {
+	background: var(--wake);
+}
+.chart .b-wake {
+	fill: var(--wake-band);
+}
+.legend i.band.wake {
+	background: var(--wake-band);
+	box-shadow: inset 0 0 0 1px var(--wake);
+}
+.wk-kv {
+	grid-template-columns: 11ch 1fr;
+}
+
+/* ---------- Wake editor (a sheet) ---------- */
+.wl-on {
+	margin-top: 16px;
+	font-weight: 500;
+}
+.wl-time-row {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+.wl-time-row p {
+	font-size: 13px;
+	line-height: 18px;
+}
+.wake-time {
+	font: inherit;
+	font-size: 24px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	min-height: 48px;
+	padding: 0 12px;
+	border-radius: 10px;
+	border: 1px solid var(--line-strong);
+	background: var(--surface);
+	color: var(--ink);
+	accent-color: var(--accent);
+}
+/* Days: the v3 segmented control, with each day toggled on its own */
+.days {
+	display: flex;
+	background: var(--surface-2);
+	border-radius: 10px;
+	padding: 3px;
+	gap: 2px;
+	margin-top: 12px;
+}
+.days button {
+	flex: 1;
+	font: inherit;
+	font-size: 14px;
+	color: var(--ink-3);
+	background: none;
+	border: 0;
+	border-radius: 8px;
+	min-height: 38px;
+	cursor: pointer;
+}
+.days [aria-pressed="true"] {
+	background: var(--surface);
+	color: var(--ink);
+	font-weight: 600;
+	box-shadow: 0 1px 2px rgb(58 32 14 / 0.12);
+}
+.wl-lights {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+.wl-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 0;
+	border-top: 1px solid var(--line);
+}
+.wl-row:first-child {
+	border-top: 0;
+}
+.wl-row label {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 36px;
+	cursor: pointer;
+}
+.wl-row .name {
+	font-weight: 500;
+}
+.wl-row small {
+	display: block;
+	font-size: 13px;
+	line-height: 18px;
+	font-weight: 400;
+	color: var(--ink-2);
+}
+.wl-row .v {
+	color: var(--ink-2);
+	font-size: 14px;
+}
+.wl-row.dim .name {
+	color: var(--ink-2);
+}
+.adv summary {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	list-style: none;
+	cursor: pointer;
+	min-height: 32px;
+}
+.adv summary::-webkit-details-marker {
+	display: none;
+}
+.adv summary h3 {
+	margin: 0;
+}
+.adv summary .faint {
+	flex: 1;
+	font-size: 13px;
+}
+.adv summary .ico {
+	color: var(--ink-3);
+	align-self: center;
+	transition: transform 0.2s;
+}
+.adv[open] summary .ico {
+	transform: rotate(180deg);
+}
+.adv .params {
+	grid-template-columns: 1fr auto auto;
+}
