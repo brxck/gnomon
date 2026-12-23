@@ -6,11 +6,19 @@ export class Clock {
 	now = 0;
 	jobs: { at: number; run: () => void }[] = [];
 	at(at: number, run: () => void) {
-		if (at < this.now) throw Error("Past event");
-		this.jobs.push({ at, run });
-		this.jobs.sort((a, b) => a.at - b.at);
+		if (!Number.isFinite(at) || at < this.now)
+			throw Error("Invalid event time");
+		let lo = 0,
+			hi = this.jobs.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if ((this.jobs[mid]?.at ?? Infinity) <= at) lo = mid + 1;
+			else hi = mid;
+		}
+		this.jobs.splice(lo, 0, { at, run });
 	}
-	until(end: number, check: () => void) {
+	until(end: number, check: () => void = () => {}) {
+		if (!Number.isFinite(end) || end < this.now) throw Error("Invalid end");
 		while (this.jobs[0] && this.jobs[0].at <= end) {
 			const job = this.jobs.shift();
 			if (job) {
@@ -29,29 +37,57 @@ export class SimCoordinator extends Bucket {
 }
 export class SimBulb {
 	busy = false;
+	private generation = 0;
 	constructor(
 		readonly clock: Clock,
 		readonly caps: Caps,
 		public value: Values & { on: boolean },
-		readonly report: (event: Event) => void,
+		readonly report: (
+			event: Extract<Event, { type: "report" }>,
+			context?: string,
+		) => void,
 		public drop = 0,
 		readonly random = Math.random,
+		readonly options: {
+			jitter?: number;
+			ignoreBusy?: boolean;
+			midpoint?: boolean;
+			fadeOn?: boolean;
+		} = {},
 	) {}
-	publish() {
+	publish(context?: string) {
 		const at = this.clock.now,
 			value = { ...this.value };
-		this.clock.at(at + this.caps.reportLatencyMs, () =>
-			this.report({ type: "report", at, value }),
+		this.clock.at(
+			at +
+				this.caps.reportLatencyMs +
+				Math.floor(this.random() * (this.options.jitter ?? 0)),
+			() => this.report({ type: "report", at, value }, context),
 		);
 	}
-	send(cmd: Command) {
-		if (this.busy || this.random() < this.drop) return;
+	send(cmd: Command, context?: string) {
+		if (
+			(this.busy && this.options.ignoreBusy !== false) ||
+			this.random() < this.drop
+		)
+			return;
 		const c = this.caps;
 		if (!this.value.on && !cmd.power && !(cmd.stage && c.execute_if_off))
 			return;
 		this.busy = true;
-		if (cmd.power === false && cmd.transition) this.publish();
+		const generation = ++this.generation;
+		if (cmd.power === false && cmd.transition && this.options.fadeOn !== false)
+			this.publish(context);
+		if (cmd.transition && this.options.midpoint)
+			this.clock.at(this.clock.now + cmd.transition / 2, () => {
+				if (generation !== this.generation) return;
+				for (const axis of axes)
+					this.value[axis] =
+						(this.value[axis] + (cmd[axis] ?? this.value[axis])) / 2;
+				this.publish(context);
+			});
 		this.clock.at(this.clock.now + cmd.transition, () => {
+			if (generation !== this.generation) return;
 			const round = (x: number, step: number) => Math.round(x / step) * step;
 			if (cmd.power !== undefined) this.value.on = cmd.power;
 			if (cmd.kelvin)
@@ -66,7 +102,7 @@ export class SimBulb {
 					100,
 				);
 			this.busy = false;
-			this.publish();
+			this.publish(context);
 		});
 	}
 }
