@@ -25,4 +25,4 @@ export const profile = z.strictObject({
 	warmOnDim: z.boolean().default(false),
 });
 export type Profile = z.infer<typeof profile>;
-export { clamp, elevation, type Sun, target } from "./solar";
+export { clamp, elevation, position, type Sun, target } from "./solar";

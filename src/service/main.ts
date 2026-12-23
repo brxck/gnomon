@@ -58,14 +58,18 @@ const { c: service, run } = session(
 		),
 	(e) => console.log(JSON.stringify(e)),
 );
-let previous = JSON.stringify(header.saved);
+// Modes, holds and offsets are saved as they change. The day-strip history
+// changes on every report, so it is saved with them or every 5 minutes.
+let previous = serialize(service, false);
+let historySaved = Date.now();
 function dispatch(input: Input) {
 	const frame = run(Date.now(), input);
 	if (input.type !== "flush" || frame.decisions.length) {
-		const body = serialize(service);
-		if (previous !== body) {
-			saveState(path, body);
-			previous = body;
+		const core = serialize(service, false);
+		if (previous !== core || frame.at - historySaved > 300000) {
+			saveState(path, serialize(service));
+			previous = core;
+			historySaved = frame.at;
 		}
 	}
 	record?.(frame);

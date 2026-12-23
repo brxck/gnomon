@@ -2,6 +2,7 @@ import { type Command, type Event, initial, reduce, type State } from "../core";
 import type { Config } from "../core/config";
 import { Bucket, Queue } from "../core/queue";
 import { clamp, type Sun, type Values } from "../curve";
+import { History } from "./history";
 import { logger } from "./logger";
 
 const root = "zigbee2mqtt/";
@@ -81,6 +82,8 @@ export class Controller {
 	models = new Map<string, string>();
 	// Each room's mode and the house's (key ""), with when it last changed.
 	modes = new Map<string, { mode: Mode; since: number | null }>();
+	// Today's per-light history for the day strips.
+	history: History;
 	constructor(
 		readonly config: Config,
 		readonly publish: Publish,
@@ -95,6 +98,7 @@ export class Controller {
 			this.switches.set(`adapt_${room}`, true);
 		}
 		this.syncModes();
+		this.history = new History(History.midnight(now(), minute));
 		for (const [id, l] of Object.entries(config.lights)) {
 			const profile = config.profiles[config.rooms[l.room]?.profile ?? ""];
 			if (!profile) throw Error("Unknown profile");
@@ -172,10 +176,17 @@ export class Controller {
 		};
 		this.log.push(entry);
 		if (this.log.length > 512) this.log.shift();
+		this.history.note(entry, {
+			held: entry.overrides.length > 0,
+			paused: this.modeOf(l.room) === "paused",
+			sleep: state.sleep,
+			offline: !state.available,
+		});
 		this.output(entry);
 	}
 	tick(minute: number, sun = this.sun) {
 		this.sun = sun;
+		this.history.clock(this.now(), minute);
 		for (const id of this.states.keys()) {
 			this.pass(id, { type: "tick", minute, sun: this.sun });
 			this.publish(

@@ -56,6 +56,10 @@ export async function serve(
 			if (changed(previous.rooms[r.id], r)) send(encodeEvent("room", r));
 		for (const l of Object.values(next.lights))
 			if (changed(previous.lights[l.id], l)) send(encodeEvent("light", l));
+		if (changed(previous.day, next.day)) send(encodeEvent("day", next.day));
+		for (const [id, h] of Object.entries(next.history))
+			if (changed(previous.history[id], h))
+				send(encodeEvent("history", { id, ...h }));
 		for (const item of pending) send(encodeEvent("log", item));
 		pending.length = 0;
 		previous = next;

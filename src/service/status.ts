@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { axes, type State } from "../core";
 import { capabilities } from "../core/config";
-import { clamp, profile, target, values } from "../curve";
+import { clamp, position, profile, type Sun, target, values } from "../curve";
 import type { Controller } from "./controller";
+import { lightHistory } from "./history";
 import type { Decision } from "./session";
 
 export const mode = z.enum(["following", "sleep", "paused"]);
@@ -12,7 +13,15 @@ const n = z.number(),
 const sun = z.object({
 	sunrise: n,
 	sunset: n,
-	geometry: z.object({ noon: n, base: n, amplitude: n }).optional(),
+	geometry: z
+		.object({
+			noon: n,
+			base: n,
+			amplitude: n,
+			latitude: n.optional(),
+			declination: n.optional(),
+		})
+		.optional(),
 });
 const point = values.partial().extend({ on: bool, mode: str.optional() });
 const light = z.object({
@@ -60,6 +69,8 @@ const house = z.object({
 	since: n.nullable(),
 	minute: n,
 	sun,
+	// Where the sun is now, in degrees: azimuth clockwise from north.
+	solar: z.object({ elevation: n, azimuth: n }),
 	curves: z.record(
 		str,
 		z.object({
@@ -87,6 +98,17 @@ const log = z.object({
 		})
 		.optional(),
 });
+// The day's curve and sun, sampled for the scrubber, the strips' future
+// hours and the horizon band. It changes once a day, or with the config.
+const samples = z.object({ brightnessPct: z.array(n), kelvin: z.array(n) });
+export const CURVE_STEP = 5;
+export const SUN_STEP = 10;
+const dayRecord = z.object({
+	sunrise: n,
+	sunset: n,
+	sun: z.object({ elevation: z.array(n), azimuth: z.array(n) }),
+	curves: z.record(str, samples),
+});
 export const statusSchema = z.object({
 	now: n,
 	broker: z.object({ connected: bool, ready: bool }),
@@ -95,6 +117,8 @@ export const statusSchema = z.object({
 	rooms: z.record(str, room),
 	lights: z.record(str, light),
 	log: z.array(log),
+	day: dayRecord,
+	history: z.record(str, lightHistory),
 });
 export type Status = z.infer<typeof statusSchema>;
 export type Events = {
@@ -104,7 +128,49 @@ export type Events = {
 	house: Status["house"];
 	broker: Status["broker"];
 	log: Status["log"][number];
+	day: Status["day"];
+	history: Status["history"][string] & { id: string };
 };
+const one = (x: number) => Math.round(x * 10) / 10;
+// Curve samples every 5 minutes, 00:00 to 24:00, and the sun every 10.
+export function daySamples(
+	profiles: Status["profiles"],
+	today: Sun,
+): Status["day"] {
+	const at = (step: number) =>
+		Array.from({ length: 1440 / step + 1 }, (_, i) => i * step);
+	const path = at(SUN_STEP).map((m) => position(m, today));
+	return {
+		sunrise: today.sunrise,
+		sunset: today.sunset,
+		sun: {
+			elevation: path.map((p) => one(p.elevation)),
+			azimuth: path.map((p) => one(p.azimuth)),
+		},
+		curves: Object.fromEntries(
+			Object.entries(profiles).map(([id, p]) => {
+				const v = at(CURVE_STEP).map((m) => target(p, m, today));
+				return [
+					id,
+					{
+						brightnessPct: v.map((x) => one(x.brightnessPct)),
+						kelvin: v.map((x) => Math.round(x.kelvin)),
+					},
+				];
+			}),
+		),
+	};
+}
+// Memoised on the sun and config, which is what it depends on.
+const days = new WeakMap<object, { sun: string; day: Status["day"] }>();
+function dayOf(c: Controller): Status["day"] {
+	const key = JSON.stringify(c.sun);
+	const hit = days.get(c.config);
+	if (hit?.sun === key) return hit.day;
+	const day = daySamples(c.config.profiles, c.sun);
+	days.set(c.config, { sun: key, day });
+	return day;
+}
 
 // Log entries worth a sentence on the status page: commands, user changes,
 // calibration, availability and sleep, but not routine reports or ticks.
@@ -242,9 +308,23 @@ export function snapshot(
 		now: c.now(),
 		broker,
 		profiles: c.config.profiles,
-		house: { minute, sun: c.sun, curves, mode: current(), since: since() },
+		house: {
+			minute,
+			sun: c.sun,
+			solar: (({ elevation, azimuth }) => ({
+				elevation: one(elevation),
+				azimuth: one(azimuth),
+			}))(position(minute, c.sun)),
+			curves,
+			mode: current(),
+			since: since(),
+		},
 		rooms,
 		lights,
 		log: c.log.flatMap((d) => entry(d) ?? []).slice(-50),
+		day: dayOf(c),
+		history: Object.fromEntries(
+			[...c.states.keys()].map((id) => [id, c.history.view(id, c.now())]),
+		),
 	};
 }

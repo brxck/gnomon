@@ -174,6 +174,15 @@
 					}
 				}
 			}
+		},
+		// The app stylesheet keeps the design mocks' source-order overrides.
+		{
+			"includes": ["src/service/ui/gnomon.css"],
+			"linter": {
+				"rules": {
+					"style": { "noDescendingSpecificity": "off" }
+				}
+			}
 		}
 	],
 	"files": {
