@@ -4,7 +4,7 @@ import { signal } from "@preact/signals";
 import type { Binding } from "../../core/config";
 import type { Profile } from "../../curve";
 import type { ConfigView } from "../settings";
-import { send } from "./api";
+import { authorized, send, WriteError } from "./api";
 
 export type { ConfigView };
 export const configView = signal<ConfigView | null>(null);
@@ -44,6 +44,18 @@ export const putButton = (remote: string, button: string, action: Binding) =>
 	write("PUT", at("remotes", remote, button), action);
 export const removeButton = (remote: string, button: string) =>
 	write("DELETE", at("remotes", remote, button));
+// Download config.json with the changes merged in. It has the location, so
+// it takes the token.
+export async function exportConfig() {
+	const res = await authorized("GET", "/api/config/export");
+	if (!res.ok) throw new WriteError(res.status);
+	const url = URL.createObjectURL(await res.blob());
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = "config.json";
+	a.click();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 // Undo one change by its key from the view's changes, or all of them.
 export const resetChange = (key: string[] = []) =>
 	write("DELETE", at("overlay", ...key));

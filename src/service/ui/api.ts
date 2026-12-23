@@ -32,7 +32,8 @@ function token() {
 		return null;
 	}
 }
-export async function send(method: string, path: string, body?: unknown) {
+// A request with the access token, asking for it once if refused.
+export async function authorized(method: string, path: string, body?: unknown) {
 	const request = () => {
 		const t = token();
 		const init: RequestInit = {
@@ -53,6 +54,10 @@ export async function send(method: string, path: string, body?: unknown) {
 			res = await request();
 		}
 	}
+	return res;
+}
+export async function send(method: string, path: string, body?: unknown) {
+	const res = await authorized(method, path, body);
 	if (!res.ok)
 		throw new WriteError(
 			res.status,

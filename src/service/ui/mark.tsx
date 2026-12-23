@@ -140,6 +140,10 @@ if (typeof document !== "undefined") {
 	document.addEventListener("keydown", (e) => {
 		if (e.key === "Escape") displayOpen.value = false;
 	});
+	// Settings is a link in the menu.
+	window.addEventListener("hashchange", () => {
+		displayOpen.value = false;
+	});
 }
 const THEMES: [Theme, string, string, string][] = [
 	["system", "System", "Follows this device", "cal"],
@@ -154,6 +158,8 @@ export function DisplayMenu(p: {
 	azimuth: number;
 	elevation: number;
 	title: string;
+	// On the Settings page.
+	settings: boolean;
 }) {
 	const open = displayOpen.value;
 	const { theme, warm } = prefs.value;
@@ -206,6 +212,20 @@ export function DisplayMenu(p: {
 						<span>Tint the background as the curve warms</span>
 					</span>
 				</button>
+				<hr />
+				<p class="menu-h">House</p>
+				<a
+					role="menuitem"
+					href="#/settings"
+					aria-current={p.settings ? "page" : undefined}
+				>
+					<Icon k="gear" />
+					<span class="mi">
+						<b>Settings</b>
+						<span>Manual changes, remotes, export</span>
+					</span>
+					<span />
+				</a>
 			</div>
 		</div>
 	);
