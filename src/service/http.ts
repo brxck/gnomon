@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ctVia } from "../core/config";
 import { edit } from "../core/wake";
+import { configApi } from "./config-api";
 import type { Controller } from "./controller";
 import type { Decision, Input } from "./session";
+import type { Settings } from "./settings";
 import { type Events, entry, mode, snapshot } from "./status";
 import index from "./ui/index.html";
 
@@ -30,12 +32,16 @@ export async function serve(
 		token?: string | undefined;
 		// Serve the page through Bun's dev server with hot reload.
 		hot?: boolean;
+		// Settings editing from the UI. Without it, /api/config is 404.
+		settings?: Settings | undefined;
 	} = {},
 ) {
 	let minute = initialMinute;
 	const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
 	let broker = { connected: false, ready: false };
-	const read = () => snapshot(c, broker, minute);
+	const settings = options.settings;
+	const config = settings && configApi(settings, c, dispatch);
+	const read = () => snapshot(c, broker, minute, settings?.status());
 	let previous = read();
 	function send(bytes: Uint8Array) {
 		for (const client of clients) {
@@ -60,6 +66,10 @@ export async function serve(
 		for (const l of Object.values(next.lights))
 			if (changed(previous.lights[l.id], l)) send(encodeEvent("light", l));
 		if (changed(previous.day, next.day)) send(encodeEvent("day", next.day));
+		if (changed(previous.profiles, next.profiles))
+			send(encodeEvent("profiles", next.profiles));
+		if (changed(previous.settings, next.settings))
+			send(encodeEvent("settings", next.settings));
 		for (const [id, h] of Object.entries(next.history))
 			if (changed(previous.history[id], h))
 				send(encodeEvent("history", { id, ...h }));
@@ -98,6 +108,34 @@ export async function serve(
 				"X-Accel-Buffering": "no",
 			},
 		});
+	}
+	const authorized = (req: Request) =>
+		!options.token ||
+		req.headers.get("authorization") === `Bearer ${options.token}`;
+	function readConfig(req: Request, path: string) {
+		if (config && path === "/api/config") return config.view();
+		// The export has the location in it, so it takes the token.
+		if (config && path === "/api/config/export")
+			return authorized(req) ? config.export() : error(401);
+		return error(404);
+	}
+	async function writeConfig(req: Request, path: string) {
+		if (!config) return error(404);
+		let parts: string[];
+		try {
+			parts = path
+				.slice("/api/config/".length)
+				.split("/")
+				.filter(Boolean)
+				.map(decodeURIComponent);
+		} catch {
+			return error(400);
+		}
+		if (req.method === "DELETE") return config.write("DELETE", parts, null);
+		if (req.method !== "PUT" && req.method !== "POST") return error(405);
+		if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+			return error(415);
+		return config.write(req.method, parts, await req.json().catch(() => null));
 	}
 	const hosts = options.hosts ?? ["127.0.0.1", "localhost"];
 	const error = (status: number) =>
@@ -166,14 +204,12 @@ export async function serve(
 				requestServer.timeout(req, 0);
 				return stream();
 			}
+			if (path.startsWith("/api/config")) return readConfig(req, path);
 			const asset = assets.get(path);
 			return asset ? new Response(asset) : error(404);
 		}
-		if (
-			options.token &&
-			req.headers.get("authorization") !== `Bearer ${options.token}`
-		)
-			return error(401);
+		if (!authorized(req)) return error(401);
+		if (path.startsWith("/api/config/")) return writeConfig(req, path);
 		if (req.method === "DELETE" && path.startsWith("/api/calibration/")) {
 			let resetLight: string;
 			try {
@@ -250,6 +286,19 @@ export async function serve(
 			if (input.type === "tick") minute = input.minute;
 			if (!clients.size) return;
 			dirty = true;
+			// A press goes out at once, for pairing a button by pressing it.
+			if (input.type === "mqtt" && !input.retained) {
+				const [prefix, device, op] = input.topic.split("/");
+				const latest = device ? c.seen.get(device)?.[0] : undefined;
+				if (prefix === "zigbee2mqtt" && device && op === undefined && latest)
+					if (
+						typeof input.value === "object" &&
+						input.value !== null &&
+						"action" in input.value &&
+						input.value.action === latest.action
+					)
+						send(encodeEvent("action", { device, ...latest }));
+			}
 			for (const d of decisions) {
 				const item = entry(d);
 				if (item) pending.push(item);

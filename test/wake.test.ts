@@ -4,6 +4,7 @@ import { minute, ramp, wake } from "../src/core/wake";
 import { serve } from "../src/service/http";
 import { schedule } from "../src/service/schedule";
 import { migrate, serialize, session } from "../src/service/session";
+import { Settings } from "../src/service/settings";
 
 const w = wake.parse({
 	at: "07:00",
@@ -44,6 +45,25 @@ function setup(at = start, saved = migrate({ lights: {}, switches: {} })) {
 		app.run(t, { type: "tick", minute: 390 + (t - start) / minute });
 	return { ...app, tick, sent };
 }
+test("live profile change updates the wake blend before the next tick", () => {
+	const { c, tick, run } = setup();
+	c.setWake("studio", { at: "07:01" });
+	tick(start + minute);
+	const t = start + 36 * minute;
+	tick(t);
+	const before = c.states.get("lamp")?.desired.kelvin;
+	const edits = new Settings(settings, {
+		profiles: { warm: { kelvin: [2000, 2400] } },
+		rooms: { studio: { profile: "warm" } },
+	});
+	run(t, { type: "config", config: edits.config });
+	expect(c.wake("studio")?.at).toBe("07:01");
+	expect(c.wakes.get("studio")?.run?.status).toBe("waking");
+	const applied = c.states.get("lamp")?.desired.kelvin;
+	expect(applied).not.toBe(before);
+	tick(t);
+	expect(c.states.get("lamp")?.desired.kelvin).toBe(applied);
+});
 test("wake edits are authenticated, validated and persisted", async () => {
 	const { c, run } = setup();
 	const api = await serve(c, (i) => run(start, i), 390, {

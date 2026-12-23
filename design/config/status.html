@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gnomon · Status, a room's profile</title>
+<link rel="stylesheet" href="../ui-v3/gnomon.css">
+<link rel="stylesheet" href="config.css">
+<body>
+<script type="module">
+// The v3 Status page with each room's profile in its menu.
+// ?s=menu: the Nursery's menu open. ?s=changed: the Nursery just moved to
+// the reading profile; Recent says so and the sub line shows it.
+import { evening, eveningEvents, house } from "../ui-v3/house.js";
+import { defaults as p, status, target } from "../ui-v3/mock.js";
+import { bar, esc, fmtK, hhmm, ico, icon, profilesOf, q, ROOM, seed, sun, wireBar } from "./config.js";
+
+const s = new URLSearchParams(location.search).get("s") ?? "menu";
+const t = target(p, evening, sun);
+const nt = target(profilesOf().nursery, evening, sun);
+const rooms = house();
+// A fifth room on its own profile: the night light is at the nursery curve.
+rooms.push({
+	id: "nursery",
+	name: "Nursery",
+	lights: [
+		{ name: "Night light", state: "following", brightnessPct: nt.brightnessPct, kelvin: nt.kelvin, caps: [2000, 4500], day: { on: [[1080, 1440]], ticks: [{ at: 1080, kind: "ev" }] } },
+		{ name: "Ceiling", state: "off", caps: [2200, 6500], day: { on: [] } },
+	],
+});
+const now = s === "changed" ? "reading" : "nursery";
+const roomProfile = { ...Object.fromEntries(Object.entries(seed.rooms).map(([k, r]) => [k, r.profile])), nursery: now };
+const events = eveningEvents(t);
+if (s === "changed")
+	events.unshift({ at: "21:15", icon: "following", text: "Nursery now uses the <b>reading</b> profile", why: "From the status page · was nursery, in config.json · lights moving to 35% · 2,400 K" });
+status({
+	dateLabel: "Wed 23 Dec",
+	minute: evening,
+	sun,
+	conn: { ok: true, text: "Live" },
+	switches: { pause: false, sleep: false },
+	menu: s === "menu" ? "nursery" : undefined,
+	rooms,
+	events,
+});
+// The bar with the Display menu, which holds Settings.
+document.querySelector("header.bar").outerHTML = bar("status", { clock: { minute: evening, sun } });
+wireBar();
+// Each room's sub line names its profile.
+for (const r of rooms) {
+	const sub = document.getElementById(`r-${r.id}`)?.closest(".room-head")?.querySelector(".room-sub");
+	if (sub) sub.innerHTML += ` · <span title="Profile">${esc(roomProfile[r.id])}</span>${r.id === "nursery" && now !== "nursery" ? ' <span class="odot" title="Differs from config.json"></span>' : ""}`;
+}
+// The room menu gains a Profile section under the modes.
+const profiles = profilesOf();
+for (const r of rooms) {
+	const menu = document.getElementById(`menu-${r.id}`);
+	if (!menu) continue;
+	const items = Object.entries(profiles)
+		.map(([k, pr]) => {
+			const on = k === roomProfile[r.id];
+			const desc = `${fmtK(pr.kelvin[0])}–${fmtK(pr.kelvin[1])} K · bed ${hhmm(pr.bedtime)}${k === seed.rooms[r.id]?.profile ? " · config.json" : ""}`;
+			return `<button role="menuitemradio" class="prof-item" aria-checked="${on}"><span></span><span class="mi"><b>${esc(k)}</b><span>${desc}</span></span>${on ? icon("check") : "<span></span>"}</button>`;
+		})
+		.join("");
+	const match = menu.querySelector("hr");
+	const html = `<hr><p class="menu-h">Profile</p>${items}<a role="menuitem" href="curve.html${q}">${ico("edit")}<span class="mi"><b>Edit profiles…</b><span>On the Curve page</span></span><span></span></a>`;
+	if (match) match.insertAdjacentHTML("beforebegin", html);
+	else menu.insertAdjacentHTML("beforeend", html);
+}
+if (s === "menu" && innerWidth < 900) document.getElementById("menu-nursery")?.closest(".room")?.scrollIntoView({ block: "start" });
+</script>
+</body>
+</html>

@@ -111,8 +111,11 @@ export class Controller {
 	modes = new Map<string, { mode: Mode; since: number | null }>();
 	// Today's per-light history for the day strips.
 	history: History;
+	// Recent button actions per Zigbee2MQTT device, newest first, so the
+	// Settings page can pair a button by its press.
+	seen = new Map<string, { action: string; at: number }[]>();
 	constructor(
-		readonly config: Config,
+		public config: Config,
 		readonly publish: Publish,
 		readonly now: () => number,
 		minute: number,
@@ -240,19 +243,14 @@ export class Controller {
 		const elapsed = (now - run.at) / ms;
 		if (elapsed >= w.blendMinutes || elapsed < -w.rampMinutes) return;
 		const at = Number(w.at.slice(0, 2)) * 60 + Number(w.at.slice(3));
+		const profile = event.type === "config" ? event.profile : s.profile;
 		const curve = target(
-			s.profile,
+			profile,
 			event.type === "tick" ? event.minute : s.minute,
 			this.sun,
 		);
 		return {
-			values: ramp(
-				w,
-				id,
-				elapsed,
-				target(s.profile, at, this.sun).kelvin,
-				curve,
-			),
+			values: ramp(w, id, elapsed, target(profile, at, this.sun).kelvin, curve),
 			start:
 				!run.started.includes(id) &&
 				elapsed < 0 &&
@@ -296,7 +294,8 @@ export class Controller {
 		for (const [key, on] of this.switches)
 			this.publish(`gnomon/${key}/state`, on ? "ON" : "OFF", true);
 	}
-	pass(id: string, event: Event) {
+	// note: reasons to add to the log entry, from outside the reducer.
+	pass(id: string, event: Event, note: string[] = []) {
 		const s = this.states.get(id),
 			l = this.config.lights[id];
 		if (!s || !l) return;
@@ -307,6 +306,7 @@ export class Controller {
 			now,
 			this.wakeTarget(id, l.room, s, event, now),
 		);
+		reasons.push(...note);
 		this.states.set(id, state);
 		let command = commands[0];
 		if (event.type !== "sent") {
@@ -358,6 +358,50 @@ export class Controller {
 		if (via === (l.capabilities.ctVia ?? "ct")) this.vias.delete(id);
 		else this.vias.set(id, via);
 		this.pass(id, { type: "via", ctVia: via });
+	}
+	// A settings change from the UI, like a reload. Lights, rooms and groups
+	// come from config.json alone, so only profiles, the hold length and
+	// remotes change. Each light moves to its room's curve at once, and the
+	// HA mirror gets the new target.
+	// A room that moves to another profile notes it in each light's log
+	// entry, as "profile <new>" and "was <old>", for Recent. A rename isn't a
+	// move: the old name is gone and the new one wasn't there before.
+	reconfigure(next: Config) {
+		const prev = this.config;
+		this.config = next;
+		for (const [id, l] of Object.entries(next.lights)) {
+			const name = next.rooms[l.room]?.profile ?? "";
+			const profile = next.profiles[name];
+			if (!profile || !this.states.has(id)) continue;
+			const was = prev.rooms[l.room]?.profile;
+			const renamed =
+				was !== undefined &&
+				!Object.hasOwn(next.profiles, was) &&
+				!Object.hasOwn(prev.profiles, name);
+			const moved =
+				was !== undefined && was !== name && !renamed
+					? [`profile ${name}`, `was ${was}`]
+					: [];
+			this.pass(
+				id,
+				{ type: "config", profile, holdTtlMs: next.holdTtlMs },
+				moved,
+			);
+			this.publish(
+				`gnomon/target_${id}/state`,
+				this.states.get(id)?.desired,
+				true,
+			);
+		}
+	}
+	private noteAction(device: string, action: string) {
+		const list = (this.seen.get(device) ?? []).filter(
+			(a) => a.action !== action,
+		);
+		this.seen.delete(device);
+		this.seen.set(device, [{ action, at: this.now() }, ...list].slice(0, 8));
+		const oldest = this.seen.keys().next().value;
+		if (this.seen.size > 64 && oldest !== undefined) this.seen.delete(oldest);
 	}
 	tick(minute: number, sun = this.sun) {
 		this.sun = sun;
@@ -592,8 +636,10 @@ export class Controller {
 				});
 			}
 		} else if (!op) {
-			if (!retained && typeof p["action"] === "string")
+			if (!retained && typeof p["action"] === "string" && p["action"]) {
+				this.noteAction(id, p["action"]);
 				this.action(id, p["action"]);
+			}
 			if (p["state"] === "ON" || p["state"] === "OFF") {
 				const at =
 					typeof p["last_seen"] === "number"

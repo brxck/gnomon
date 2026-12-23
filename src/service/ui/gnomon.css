@@ -1864,7 +1864,7 @@ select {
 }
 @media (min-width: 900px) {
 	.curve-layout {
-		grid-template-columns: minmax(0, 1fr) 340px;
+		grid-template-columns: minmax(0, 1fr) 380px;
 		align-items: start;
 	}
 }
@@ -2653,7 +2653,7 @@ html,
 	text-transform: uppercase;
 	color: var(--ink-3);
 }
-:is(.menu, .via) .box {
+:is(.menu, .via, .pswitch) .box {
 	flex: none;
 	display: grid;
 	place-items: center;
@@ -2663,12 +2663,12 @@ html,
 	border: 1.5px solid var(--ink-3);
 	border-radius: 4px;
 }
-:is(.menu, .via) .box.on {
+:is(.menu, .via, .pswitch) .box.on {
 	background: var(--accent);
 	border-color: var(--accent);
 	color: var(--accent-ink);
 }
-:is(.menu, .via) .box .ico {
+:is(.menu, .via, .pswitch) .box .ico {
 	width: 12px;
 	height: 12px;
 	color: inherit;
@@ -2752,4 +2752,591 @@ fieldset.jump {
 }
 fieldset.jump {
 	padding: 0;
+}
+
+/* ---------- Settings editors: buttons and marks ----------
+   A dot in --accent means "differs from config.json"; the --accent-wash
+   behind a row means "not saved yet". */
+.btn.fill {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-ink);
+}
+.btn.fill:disabled {
+	background: var(--surface-2);
+	border-color: var(--line);
+	color: var(--ink-3);
+}
+.btn.danger {
+	color: var(--bad-ink);
+	border-color: color-mix(in oklab, var(--bad) 45%, var(--line));
+}
+.btn.quiet.inline {
+	min-height: 0;
+	padding: 0;
+	background: none;
+	font-size: 13px;
+	line-height: 18px;
+	gap: 3px;
+}
+.btn.quiet.inline .ico {
+	width: 12px;
+	height: 12px;
+}
+.menu > .danger,
+.menu > .danger .ico {
+	color: var(--bad-ink);
+}
+.menu > :is(button, a) > .ico {
+	width: 16px;
+	height: 16px;
+}
+
+/* ---------- Curve page: the profile picker and editor ---------- */
+.prof-pick {
+	flex-wrap: wrap;
+	position: relative;
+}
+.prof-pick .menu-wrap {
+	position: static;
+}
+.prof-pick .menu {
+	left: 0;
+	right: auto;
+}
+.prof-pick select:disabled {
+	color: var(--ink-3);
+}
+.prof-pick > .faint {
+	flex-basis: 100%;
+}
+.pgroup {
+	border-top: 1px solid var(--line);
+	margin-top: 14px;
+	padding-top: 12px;
+}
+.pgroup .sec-head .faint {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+.pgroup .sec-head .swatch {
+	width: 12px;
+	height: 12px;
+}
+.mrow.prow {
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	gap: 10px;
+	padding: 8px 0;
+	position: relative;
+}
+.pgroup .sec-head + .prow {
+	border-top: 0;
+}
+.prow .v {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	min-width: 7ch;
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+}
+.prow .v .swatch {
+	width: 12px;
+	height: 12px;
+}
+.prow .mini-step .btn.sq {
+	width: 36px;
+	min-height: 36px;
+}
+.odot,
+.prow.over .name > .lbl::after {
+	display: inline-block;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+	vertical-align: middle;
+}
+.prow.over .name > .lbl::after {
+	content: "";
+	margin-left: 6px;
+}
+.prow .def {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 4px;
+}
+.prow.edited {
+	isolation: isolate;
+}
+.prow.edited::before {
+	content: "";
+	position: absolute;
+	inset: 0 -8px;
+	z-index: -1;
+	border-radius: 8px;
+	background: var(--accent-wash);
+}
+.prow.edited .v {
+	color: var(--accent);
+	font-weight: 600;
+}
+.prow.bad::before {
+	background: var(--warn-wash);
+}
+.prow.bad .v {
+	color: var(--warn-ink);
+}
+.prow-note {
+	margin: 0 0 8px;
+}
+/* On/off: the White via colour row, the value word then the box. */
+.mrow.prow-bool {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+.pswitch {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	padding: 0 4px 0 10px;
+	border: 0;
+	background: none;
+	font: inherit;
+	color: var(--ink);
+	cursor: pointer;
+}
+.pswitch .box {
+	margin-top: 0;
+}
+.pswitch:disabled {
+	cursor: default;
+	color: var(--ink-3);
+}
+.pfoot {
+	border-top: 1px solid var(--line);
+	margin-top: 14px;
+	padding-top: 10px;
+	display: grid;
+	gap: 4px;
+	justify-items: start;
+	font-size: 13px;
+	line-height: 18px;
+}
+.pfoot p {
+	margin: 0;
+}
+.pfoot .btn.quiet {
+	margin-left: -8px;
+	gap: 4px;
+}
+.pedit > .live {
+	margin-top: 10px;
+}
+/* Save and Revert stick to the bottom of the screen while the card is in
+   view. */
+.savebar {
+	position: sticky;
+	bottom: 0;
+	z-index: 4;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 14px -16px -16px;
+	padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+	background: var(--surface);
+	border-top: 1px solid var(--line-strong);
+	border-radius: 0 0 var(--radius) var(--radius);
+	box-shadow: 0 -6px 18px rgb(58 32 14 / 0.1);
+}
+.sb-t {
+	flex: 1;
+	min-width: 0;
+	font-size: 14px;
+	line-height: 18px;
+}
+.sb-t small {
+	display: block;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--ink-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.moments .moved time {
+	color: var(--accent);
+	font-weight: 600;
+}
+/* While editing on a phone, the chart sticks to the top, smaller, so the
+   curve redraws in view as the settings under it change. */
+@media (max-width: 899px) {
+	body.dirty .chart-card {
+		position: sticky;
+		top: 0;
+		z-index: 5;
+		padding-top: 4px;
+		padding-bottom: 8px;
+		box-shadow: 0 8px 18px rgb(58 32 14 / 0.12);
+	}
+	body.dirty .chart-card .lc-charts h3 {
+		display: none;
+	}
+	body.dirty .chart-card .legend {
+		margin-top: 6px;
+	}
+	body.dirty .chart-card .scrub {
+		margin-top: 4px;
+	}
+	body.dirty .chart-card .readout {
+		gap: 10px;
+		margin-top: 0;
+	}
+	body.dirty .chart-card .readout .big {
+		font-size: 20px;
+		line-height: 26px;
+	}
+	body.dirty .chart-card .swatch.lg {
+		width: 26px;
+		height: 26px;
+	}
+}
+@media (min-width: 900px) {
+	body.dirty .chart-card {
+		position: sticky;
+		top: 12px;
+	}
+}
+
+/* ---------- Small sheets: a name, a confirmation ---------- */
+.fld {
+	display: grid;
+	gap: 6px;
+	margin-top: 16px;
+	font-size: 14px;
+	font-weight: 500;
+}
+.fld input[type="text"] {
+	font: inherit;
+	font-family: var(--mono);
+	font-size: 15px;
+	font-weight: 400;
+	min-height: 44px;
+	padding: 0 12px;
+	border-radius: 10px;
+	border: 1px solid var(--line-strong);
+	background: var(--surface);
+	color: var(--ink);
+}
+.fld input[aria-invalid="true"] {
+	border-color: var(--warn);
+}
+.fld select {
+	min-height: 44px;
+	font-weight: 400;
+}
+.sheet-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 20px;
+}
+.sheet-actions .spacer {
+	flex: 1;
+}
+@media (min-width: 900px) {
+	.small-sheet {
+		bottom: auto;
+	}
+}
+.mrow.plain {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* ---------- Status: a room's profile ---------- */
+.room-sub .odot {
+	margin-left: 2px;
+}
+
+/* ---------- Settings ---------- */
+.settings {
+	display: grid;
+	gap: 16px;
+	align-items: start;
+}
+.settings > * {
+	min-width: 0;
+}
+.issues {
+	margin: 6px 0 0;
+	padding-left: 18px;
+	font-size: 13px;
+}
+.remote + .remote {
+	border-top: 1px solid var(--line);
+	margin-top: 14px;
+	padding-top: 12px;
+}
+.card-head + .remote {
+	margin-top: 14px;
+}
+.card-head + .prow {
+	border-top: 0;
+	margin-top: 4px;
+}
+.remote-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.remote-head .ico {
+	width: 18px;
+	height: 18px;
+	color: var(--ink-2);
+	flex: none;
+}
+.remote-head h3 {
+	margin: 0;
+	flex: 1;
+	font-size: 15px;
+	text-transform: none;
+	letter-spacing: 0;
+	color: var(--ink);
+}
+.btns {
+	list-style: none;
+	padding: 0;
+	margin: 6px 0 0;
+}
+.btns button.brow {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 16px;
+	gap: 12px;
+	align-items: center;
+	width: 100%;
+	min-height: 48px;
+	padding: 6px 0;
+	border: 0;
+	border-top: 1px solid var(--line);
+	background: none;
+	font: inherit;
+	font-size: 14px;
+	text-align: left;
+	color: var(--ink);
+	cursor: pointer;
+}
+.btns li:first-child button.brow {
+	border-top: 0;
+}
+.brow b {
+	font-weight: 500;
+}
+.brow small {
+	display: block;
+	font-size: 12px;
+	color: var(--ink-3);
+}
+.brow code {
+	font-size: 12px;
+	color: var(--ink-2);
+	overflow-wrap: anywhere;
+}
+.brow .act {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.brow .act .ico {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	color: var(--ink-2);
+}
+.brow > .ico[data-k="chev"] {
+	transform: rotate(-90deg);
+	color: var(--ink-3);
+}
+.brow.none .act {
+	color: var(--ink-3);
+}
+.brow.over .act b::after {
+	content: "";
+	display: inline-block;
+	width: 6px;
+	height: 6px;
+	margin-left: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+	vertical-align: middle;
+}
+.add-row {
+	display: flex;
+	gap: 4px;
+	margin-top: 4px;
+}
+.add-row .btn.quiet {
+	margin-left: -8px;
+	gap: 4px;
+}
+.listening {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-top: 8px;
+	padding: 6px 6px 6px 12px;
+	border-radius: 10px;
+	background: var(--accent-wash);
+	font-size: 14px;
+}
+.listening > output {
+	flex: 1;
+}
+.listening .ico {
+	color: var(--accent);
+}
+.overrides {
+	list-style: none;
+	padding: 0;
+	margin: 8px 0 0;
+	font-size: 14px;
+}
+.overrides li {
+	display: flex;
+	gap: 8px;
+	align-items: baseline;
+	padding: 6px 0;
+	border-top: 1px solid var(--line);
+}
+.overrides li:first-child {
+	border-top: 0;
+}
+.overrides li > span:first-child {
+	flex: 1;
+}
+.overrides .faint {
+	font-size: 13px;
+}
+.overrides a {
+	display: grid;
+	place-items: center;
+	min-width: 32px;
+	align-self: center;
+	color: var(--ink-3);
+}
+.overrides a .ico {
+	transform: rotate(-90deg);
+}
+.export {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 14px;
+}
+.btn.quiet.danger-text {
+	color: var(--bad-ink);
+}
+.sheet-actions .btn.quiet.danger-text {
+	margin-left: -8px;
+}
+.adv summary {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	list-style: none;
+	cursor: pointer;
+	min-height: 32px;
+}
+.adv summary::-webkit-details-marker {
+	display: none;
+}
+.adv summary h2 {
+	margin: 0;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 700;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: var(--ink-2);
+}
+.settings .help + .faint {
+	margin-top: 8px;
+}
+.adv summary .faint {
+	flex: 1;
+	font-size: 13px;
+}
+.adv summary .ico {
+	color: var(--ink-3);
+	align-self: center;
+	transition: transform 0.2s;
+}
+.adv[open] summary .ico {
+	transform: rotate(180deg);
+}
+@media (min-width: 900px) {
+	.settings {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		grid-template-rows: auto auto auto 1fr;
+	}
+	.settings > .wide {
+		grid-column: 1 / -1;
+	}
+	.settings > :not(.remotes, .wide) {
+		grid-column: 1;
+	}
+	.settings > .remotes {
+		grid-column: 2;
+		grid-row: span 4;
+	}
+}
+
+/* ---------- The button sheet ---------- */
+.acts {
+	display: grid;
+	gap: 2px;
+	margin-top: 8px;
+}
+.acts label {
+	display: grid;
+	grid-template-columns: 18px 16px minmax(0, 1fr);
+	gap: 10px;
+	align-items: start;
+	padding: 8px 10px;
+	border-radius: 8px;
+	cursor: pointer;
+	font-size: 14px;
+}
+.acts label:has(input:checked) {
+	background: var(--surface-2);
+}
+.acts input {
+	accent-color: var(--accent);
+	width: 16px;
+	height: 16px;
+	margin: 2px 0 0;
+}
+.acts .ico {
+	margin-top: 2px;
+	color: var(--ink-2);
+}
+.acts .mi span {
+	display: block;
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--ink-2);
+}
+.bfields .mrow:first-child {
+	border-top: 0;
+}
+.bfields select {
+	max-width: 190px;
+}
+.bfields .seg button {
+	min-width: 56px;
+	justify-content: center;
 }

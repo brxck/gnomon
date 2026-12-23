@@ -40,6 +40,19 @@ export const glyphs: Record<string, string> = {
 	sunset:
 		'<path d="M3.5 11a4.5 4.5 0 0 1 9 0z" fill="currentColor"/><path d="M1.5 13.5h13M8 2.5v2M3.2 5.2l1.4 1.4M12.8 5.2l-1.4 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
 	ok: '<circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M5 8.2l2 2 4-4.4" fill="none" stroke="var(--surface)" stroke-width="1.7" stroke-linecap="round"/>',
+	// From design/config/config.js: the settings editors.
+	more: '<circle cx="3.5" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="12.5" cy="8" r="1.4" fill="currentColor"/>',
+	copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 10.5V4a1.5 1.5 0 0 1 1.5-1.5H11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+	edit: '<path d="M10.5 2.8l2.7 2.7-7.6 7.6-3.3.6.6-3.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+	trash:
+		'<path d="M2.8 4.5h10.4M6.2 4.5V3h3.6v1.5M4.2 4.5l.7 9h6.2l.7-9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+	download:
+		'<path d="M8 2.5v7.5M4.8 7l3.2 3.2L11.2 7M3 13.2h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+	remote:
+		'<rect x="4.5" y="1.5" width="7" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="5.5" r="1.3" fill="currentColor"/><path d="M6.5 9h3M6.5 11.5h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+	gear: '<circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+	reset:
+		'<path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M4.6 1.8v2.9h2.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 for (const [alias, name] of [
 	["pause", "paused"],

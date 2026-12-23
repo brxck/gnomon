@@ -1,10 +1,8 @@
 import { z } from "zod";
 import { profile, range, values } from "../curve";
-
-export const offsetK = z.number().min(-1700).max(7300);
-
 import { wake } from "./wake";
 
+export const offsetK = z.number().min(-1700).max(7300);
 const id = z.string().min(1);
 // How white is sent: as a colour temperature, or as xy on the locus.
 export const ctVia = z.enum(["ct", "xy"]);
@@ -34,6 +32,24 @@ export const capabilities = z
 	});
 export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
+// What a remote's button does: the five shapes a binding can take.
+export const binding = z.union([
+	z.strictObject({ room: id, sleep: z.literal("toggle") }),
+	z.strictObject({
+		light: id,
+		step: z.number().min(-100).max(100),
+		repeatMs: z.number().min(200).optional(),
+	}),
+	z.strictObject({ light: id, stop: z.literal(true) }),
+	z.strictObject({ group: id, power: z.boolean() }),
+	z.strictObject({
+		light: id,
+		set: values
+			.partial()
+			.refine((v) => Object.keys(v).length > 0, "Set a brightness or colour"),
+	}),
+]);
+export type Binding = z.infer<typeof binding>;
 export const config = z
 	.strictObject({
 		holdTtlMs: z.number().positive().default(43200000),
@@ -60,50 +76,43 @@ export const config = z
 			}),
 		),
 		groups: map(z.object({ topic: id, lights: z.array(id).nonempty() })),
-		remotes: map(
-			map(
-				z.union([
-					z.strictObject({ room: id, sleep: z.literal("toggle") }),
-					z.strictObject({
-						light: id,
-						step: z.number().min(-100).max(100),
-						repeatMs: z.number().min(200).optional(),
-					}),
-					z.strictObject({ light: id, stop: z.literal(true) }),
-					z.strictObject({ group: id, power: z.boolean() }),
-					z.strictObject({
-						light: id,
-						set: values.partial().refine((v) => Object.keys(v).length > 0),
-					}),
-				]),
-			),
-		),
+		remotes: map(map(binding)),
 	})
-	.refine(
-		(c) =>
-			Object.entries(c.rooms).every(([room, r]) =>
-				Object.keys(r.wake?.lights ?? {}).every(
-					(light) => c.lights[light]?.room === room,
-				),
-			) &&
-			Object.values(c.rooms).every((r) =>
-				Object.hasOwn(c.profiles, r.profile),
-			) &&
-			Object.values(c.lights).every((l) => Object.hasOwn(c.rooms, l.room)) &&
-			Object.values(c.groups).every((g) =>
-				g.lights.every((l) => Object.hasOwn(c.lights, l)),
-			) &&
-			Object.values(c.remotes).every((buttons) =>
-				Object.values(buttons).every((b) =>
-					"room" in b
-						? Object.hasOwn(c.rooms, b.room)
-						: "group" in b
-							? Object.hasOwn(c.groups, b.group)
-							: Object.hasOwn(c.lights, b.light),
-				),
-			),
-		"Unknown binding",
-	);
+	// Each reference must name something that exists. The issue's path is
+	// the field that names it, so an editor can show it in place.
+	.superRefine((c, ctx) => {
+		const check = (ok: boolean, path: (string | number)[]) => {
+			if (!ok)
+				ctx.addIssue({ code: "custom", message: "Unknown binding", path });
+		};
+		for (const [k, r] of Object.entries(c.rooms)) {
+			check(Object.hasOwn(c.profiles, r.profile), ["rooms", k, "profile"]);
+			for (const light of Object.keys(r.wake?.lights ?? {}))
+				check(c.lights[light]?.room === k, [
+					"rooms",
+					k,
+					"wake",
+					"lights",
+					light,
+				]);
+		}
+		for (const [k, l] of Object.entries(c.lights))
+			check(Object.hasOwn(c.rooms, l.room), ["lights", k, "room"]);
+		for (const [k, g] of Object.entries(c.groups))
+			g.lights.forEach((l, i) => {
+				check(Object.hasOwn(c.lights, l), ["groups", k, "lights", i]);
+			});
+		for (const [r, buttons] of Object.entries(c.remotes))
+			for (const [b, a] of Object.entries(buttons)) {
+				const [key, ok] =
+					"room" in a
+						? ["room", Object.hasOwn(c.rooms, a.room)]
+						: "group" in a
+							? ["group", Object.hasOwn(c.groups, a.group)]
+							: ["light", Object.hasOwn(c.lights, a.light)];
+				check(ok, ["remotes", r, b, key]);
+			}
+	});
 export type Config = z.infer<typeof config>;
 export function bind(c: Config, remote: string, button: string) {
 	const action = c.remotes[remote]?.[button];

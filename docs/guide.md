@@ -150,6 +150,114 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
 - `PUT /api/white` takes `{"light":"Lamp","ctVia":"xy"}` or `"ct"` and
   answers with the light record. `caps.ctVia` is the mode in use and
   `ctViaConfig` is config's. `"xy"` is refused for lights that can't take it.
+- `/api/config` reads and edits the settings saved from the page (see
+  [Settings from the page](#settings-from-the-page)). `GET /api/config`
+  returns each profile's values with the ones it's compared with (`base`),
+  where it came from (`from`, its config.json name or null) and the fields
+  saved here (`changed`); each room's profile with config.json's; the hold
+  length; every remote button with config.json's binding; the last few
+  actions seen per Zigbee2MQTT device (`seen`); and the list of `changes`,
+  each with the `key` that resets it. Every write answers with the same view.
+  - `POST /api/config/profiles` takes `{"name":"reading"}` for a profile
+    with the schema defaults, or `{"name":"reading","from":"day"}` for a
+    copy. Names are lower case letters, numbers and dashes.
+  - `PUT /api/config/profiles/day` takes a whole profile, as in config.json.
+  - `POST /api/config/profiles/day/rename` takes `{"name":"evening"}`.
+  - `DELETE /api/config/profiles/day` is refused (409) while a room uses it.
+  - `PUT /api/config/rooms/zone` takes `{"profile":"evening"}`.
+  - `PUT /api/config/hold` takes `{"holdTtlMs":14400000}`.
+  - `PUT /api/config/remotes/button/dim` takes a binding, as in config.json.
+    `DELETE` removes the button.
+  - `DELETE /api/config/overlay/<key>` undoes one change, with the `key`
+    from `changes` joined by `/`: `holdTtlMs`, `rooms/zone`,
+    `remotes/button/dim`, `profiles/day`, `profiles/day/sunrise/earliest`,
+    `renamed/day` or `deleted/day`. `DELETE /api/config/overlay` drops
+    them all.
+  - `GET /api/config/export` downloads config.json with the changes merged
+    in. It has the location in it, so it needs the token if one is set.
+
+  A refused write answers 400, 404 or 409 with `errors`, each a dotted
+  `path` such as `profiles.day.sunrise.earliest` and a `message`. The
+  event stream sends `profiles` and `settings` when they change, and an
+  `action` event for each button press, with the device and its action.
+
+### Settings from the page
+
+`config.json` is the starting point, and nothing writes to it. Settings
+changed from the page are kept as an overlay in the state file, next to
+holds and calibration: changed profile fields, profiles made on the page,
+renamed and deleted profiles, each room's profile, `holdTtlMs` and remote
+buttons. Only what differs from config.json is kept, so setting a value
+back to config.json's drops it from the overlay.
+
+Every change is merged over config.json and checked with the same schema,
+including that every room's profile and every button's light, group or
+room exists. A change that fails is refused and nothing changes. One that
+passes applies at once, with no restart: lights move to their room's new
+curve and their Home Assistant target sensors update, the next button press
+uses the new binding, and a new hold length applies to new holds only.
+Holds already running keep their end time.
+
+At start-up the overlay is merged over config.json the same way. If it no
+longer fits (say config.json gained a room on a profile that was deleted on
+the page), Gnomon logs why and runs on config.json alone. The overlay stays
+in the state file, the status snapshot's `settings.fallback` lists what
+failed, and resetting a change or everything from the page clears it.
+Export config writes config.json with the changes merged, in the file's own
+shape: keys it leaves to the schema defaults stay out unless a change set
+them.
+
+#### Editing a profile on the Curve page
+
+The Curve page lists the picked profile's settings under the chart, in
+groups: Colour, Evening, Sunrise, Sunset and Sleep. Numbers and times step
+with − and +, within the schema's limits; times step by 15 minutes, in
+24-hour time. A dot after a setting's name means it differs from
+config.json, or from the schema defaults for a profile made on the page.
+The line under it gives that value, and Reset puts it back.
+
+Edits are a draft in the browser until Save. While there is one, the chart
+draws it with the saved curve dashed beside it, the readout and Moments show
+what moved, and a bar at the bottom says how many changes there are and
+which rooms saving affects, with Revert and Save. On a phone the chart
+shrinks and sticks to the top while you scroll the settings. Leaving the
+page with a draft asks first. If a sunrise's or sunset's Not before ends up
+later than its Not after, the rows turn amber and Save waits until it's
+fixed.
+
+The `⋯` button next to the profile picker makes a new profile (from the
+defaults or a copy of one), duplicates, renames or deletes the picked one.
+Names are lower case letters, numbers and dashes. Renaming moves every room
+on the profile with it. A profile can't be deleted while a room uses it:
+give those rooms another profile first.
+
+#### A room's profile, and Settings
+
+A room's menu on Status (its mode button) has a Profile section: each
+profile with its colour range and bedtime, "config.json" on the room's
+configured one, and Edit profiles…, which opens the Curve page. Picking one
+applies at once. Recent notes it ("Bedroom now uses the reading profile",
+with what it was and where the lights are going), and the room's sub line
+names its profile, with the dot when it isn't config.json's.
+
+Settings is in the menu behind the mark in the header, under House, at
+`#/settings`:
+
+- **Manual changes** sets `holdTtlMs` in hours, 1 to 72. It saves as you
+  step. Holds already running keep their end time, and the line under it
+  names one.
+- **Remotes** lists each remote's buttons in words, with the Zigbee2MQTT
+  `action` under each. Buttons pressed recently that do nothing are listed
+  too. A button opens a sheet to choose what it does: nothing, sleep on or
+  off, brighter or dimmer (with repeat while held), stop stepping, a group
+  on or off, or set a light. Add a button waits for a press on that remote
+  and opens the sheet for it; Add a remote does the same for a device that
+  isn't bound yet.
+- **Saved here** lists every change kept in the overlay, with Export config
+  and Reset everything to config.json. If the overlay was set aside at
+  start-up, a banner says why and each change can be reset on its own.
+- **In config.json only** lists what the page doesn't edit: location and
+  time zone, the MQTT broker, lights, groups, recording and verified models.
 
 ### Working on the page
 
@@ -159,8 +267,9 @@ edit `src/service/ui/`. `PORT` sets the port (8080) and `DEV_TIME=21:15`
 shifts the clock to that local time. The day's history before start-up is
 filled with a sample day, so the strips and the Timeline have something to
 show. Two simulated remotes set holds a few seconds after start. Send the process `SIGUSR1` to drop or
-restore the broker connection and `SIGUSR2` to take the kitchen lights
-offline or back.
+restore the broker connection, `SIGUSR2` to take the kitchen lights
+offline or back, and `SIGWINCH` to press a remote button nothing is bound
+to, for trying Add a button and Add a remote on Settings.
 
 The page is Preact with `@preact/signals`, bundled by Bun's HTML import and
 styled by `src/service/ui/gnomon.css`, which follows the mocks in

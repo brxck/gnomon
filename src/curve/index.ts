@@ -1,7 +1,9 @@
 import { z } from "zod";
 export const pct = z.number().min(1).max(100);
 export const kelvin = z.number().min(1000).max(10000);
-export const range = z.tuple([kelvin, kelvin]).refine(([a, b]) => a <= b);
+export const range = z
+	.tuple([kelvin, kelvin])
+	.refine(([a, b]) => a <= b, "The warmest must be at or below the coolest");
 export const values = z.object({ kelvin, brightnessPct: pct });
 export type Values = z.infer<typeof values>;
 const window = (min: number, max: number) =>
@@ -11,7 +13,10 @@ const window = (min: number, max: number) =>
 			earliest: z.number().min(min).max(max).default(min),
 			latest: z.number().min(min).max(max).default(max),
 		})
-		.refine((w) => w.earliest <= w.latest)
+		.refine((w) => w.earliest <= w.latest, {
+			path: ["earliest"],
+			message: "Not before must be at or before Not after",
+		})
 		.prefault({});
 export const profile = z.strictObject({
 	fullDayElevation: z.number().positive().max(90).default(45),

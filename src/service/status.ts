@@ -126,10 +126,25 @@ const dayRecord = z.object({
 	sun: z.object({ elevation: z.array(n), azimuth: z.array(n) }),
 	curves: z.record(str, samples),
 });
+// Settings saved from the UI, in brief: why they were set aside at
+// start-up if they were, how many changes there are, and each room whose
+// profile was picked here, with config.json's profile for it.
+const settingsRecord = z.object({
+	fallback: z.array(z.object({ path: str, message: str })).nullable(),
+	changes: n,
+	rooms: z.record(str, str.nullable()),
+});
+export type SettingsStatus = z.infer<typeof settingsRecord>;
+export const noSettings: SettingsStatus = {
+	fallback: null,
+	changes: 0,
+	rooms: {},
+};
 export const statusSchema = z.object({
 	now: n,
 	broker: z.object({ connected: bool, ready: bool }),
 	house,
+	settings: settingsRecord,
 	profiles: z.record(str, profile),
 	rooms: z.record(str, room),
 	lights: z.record(str, light),
@@ -147,6 +162,10 @@ export type Events = {
 	log: Status["log"][number];
 	day: Status["day"];
 	history: Status["history"][string] & { id: string };
+	profiles: Status["profiles"];
+	settings: Status["settings"];
+	// A button pressed on a remote, for pairing.
+	action: { device: string; action: string; at: number };
 };
 const one = (x: number) => Math.round(x * 10) / 10;
 // Curve samples every 5 minutes, 00:00 to 24:00, and the sun every 10.
@@ -196,6 +215,9 @@ export function entry(d: Decision): Events["log"] | undefined {
 	if (
 		!notable.has(d.event) &&
 		d.event !== "availability" &&
+		!(
+			d.event === "config" && d.reasons.some((r) => r.startsWith("profile "))
+		) &&
 		!(d.event === "report" && d.reasons.some((r) => r.endsWith(" inferred")))
 	)
 		return;
@@ -250,6 +272,7 @@ export function snapshot(
 	c: Controller,
 	broker: Events["broker"],
 	minute: number,
+	settings: SettingsStatus = noSettings,
 ): Status {
 	const current = (id?: string) => c.modeOf(id);
 	const since = (id = "") => c.modes.get(id)?.since ?? null;
@@ -337,6 +360,7 @@ export function snapshot(
 	return {
 		now: c.now(),
 		broker,
+		settings,
 		profiles: c.config.profiles,
 		house: {
 			minute,

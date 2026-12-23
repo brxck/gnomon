@@ -6,12 +6,13 @@ import { calibrated } from "../core";
 //   bun run dev                      PORT (8080), DEV_TIME=21:15 to shift the clock
 //   kill -USR1 <pid>                 toggle the broker connection
 //   kill -USR2 <pid>                 toggle the kitchen lights' availability
-import { config } from "../core/config";
+//   kill -WINCH <pid>                press a remote button nothing is bound to
 import { target } from "../curve";
 import { color, House, type Model, white } from "../sim/house";
 import { clock } from "./clock";
 import { serve } from "./http";
 import { type Header, type Input, session } from "./session";
+import { Settings } from "./settings";
 
 const lights: [string, string, Partial<Model>, boolean, number?][] = [
 	["Floor lamp", "living_room", white, true],
@@ -21,7 +22,7 @@ const lights: [string, string, Partial<Model>, boolean, number?][] = [
 	["Counter strip", "kitchen", { colourModes: ["brightness"] }, true],
 	["Desk lamp", "study", white, true],
 	["Bedroom ceiling", "bedroom", { execute_if_off: true }, false],
-	["Bedside lamp", "bedroom", { kelvin: [2200, 4000] }, false, -100],
+	["Bedside lamp", "bedroom", { kelvin: [2200, 4000] }, true, -100],
 ];
 const configured: Record<string, unknown> = {};
 for (const [id, room, model, , offset] of lights) {
@@ -41,41 +42,49 @@ for (const [id, room, model, , offset] of lights) {
 	};
 }
 
-const settings = config.parse({
-	latitude: 51.5,
-	longitude: -0.1,
-	timezone: "Europe/London",
-	verifiedModels: ["Hue White Ambiance"],
-	profiles: { day: {} },
-	rooms: {
-		living_room: { profile: "day" },
-		kitchen: { profile: "day" },
-		study: { profile: "day" },
-		bedroom: {
-			profile: "day",
-			wake: {
-				at: "07:00",
-				lights: {
-					"Bedside lamp": { brightnessPct: 60 },
-					"Bedroom ceiling": {},
+// The UI's settings edits are kept in memory here, not in a state file.
+const edits = new Settings(
+	{
+		latitude: 51.5,
+		longitude: -0.1,
+		timezone: "Europe/London",
+		verifiedModels: ["Hue White Ambiance"],
+		profiles: {
+			day: {},
+			reading: { kelvin: [2400, 4000], bedtime: 1320, eveningPct: 35 },
+		},
+		rooms: {
+			living_room: { profile: "day" },
+			kitchen: { profile: "day" },
+			study: { profile: "day" },
+			bedroom: {
+				profile: "day",
+				wake: {
+					at: "07:00",
+					lights: {
+						"Bedside lamp": { brightnessPct: 60 },
+						"Bedroom ceiling": {},
+					},
 				},
 			},
 		},
-	},
-	lights: configured,
-	groups: {},
-	remotes: {
-		living_room_remote: {
-			brightness_up_click: {
-				light: "Ceiling light",
-				set: { brightnessPct: 70 },
+		lights: configured,
+		groups: {},
+		remotes: {
+			living_room_remote: {
+				brightness_up_click: {
+					light: "Ceiling light",
+					set: { brightnessPct: 70 },
+				},
+			},
+			desk_switch: {
+				on: { light: "Desk lamp", set: { brightnessPct: 40 } },
 			},
 		},
-		desk_switch: {
-			on: { light: "Desk lamp", set: { brightnessPct: 40 } },
-		},
 	},
-});
+	undefined,
+);
+const settings = edits.config;
 
 // DEV_TIME=HH:MM shifts the whole service clock to that local time.
 const readClock = clock(settings);
@@ -112,6 +121,7 @@ const api = await serve(c, dispatch, header.minute, {
 	port: Number(process.env["PORT"] ?? 8080),
 	token: process.env["GNOMON_TOKEN"],
 	hot: true,
+	settings: edits,
 });
 for (const topic of [
 	"zigbee2mqtt/+",
@@ -224,6 +234,17 @@ const press = (remote: string, action: string) =>
 	);
 setTimeout(() => press("desk_switch", "on"), 3000);
 setTimeout(() => press("living_room_remote", "brightness_up_click"), 4000);
+// SIGWINCH presses a button nothing is bound to, for pairing on Settings:
+// in turn, one on the living room remote and one on a remote not bound yet.
+let unbound = 0;
+process.on("SIGWINCH", () => {
+	const [remote, action] =
+		unbound++ % 2
+			? ["bedside_remote", "single"]
+			: ["living_room_remote", "brightness_down_click"];
+	press(remote, action);
+	process.stdout.write(`pressed ${remote} ${action}\n`);
+});
 
 process.on("SIGUSR1", () => {
 	connected = !connected;

@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
-import type { Frame, Header } from "./session";
+import type { Config } from "../core/config";
+import type { Frame, Header, Input } from "./session";
 export function privacy() {
 	const salt = randomBytes(32);
 	const hash = (id: string) =>
@@ -8,63 +9,70 @@ export function privacy() {
 		Object.fromEntries(Object.entries(map).map(([k, v]) => [rename(k), v]));
 	function toggle(k: string) {
 		if (k === "sleep" || k === "pause") return k;
-		if (!/^(sleep_|adapt_|wake_|time_|target_).+/.test(k)) return hash(k);
+		if (!/^(sleep_|adapt_|target_).+/.test(k)) return hash(k);
 		return k.replace(
-			/^(sleep_|adapt_|wake_|time_|target_)(.+)$/,
+			/^(sleep_|adapt_|target_)(.+)$/,
 			(_, prefix, id) => prefix + hash(id),
 		);
 	}
-	function maskWakeHeader(h: Header) {
-		const wakes = h.saved.wakes;
-		if (!wakes) return;
-		h.saved.wakes = keys(wakes);
-		for (const w of Object.values(wakes)) {
-			if (w.changes.selected) w.changes.selected = w.changes.selected.map(hash);
-			if (w.run) {
-				w.run.started = w.run.started.map(hash);
-				if (w.run.lit) w.run.lit = hash(w.run.lit);
-			}
+	// Masks a config in place: the header's, and any changed from the UI.
+	function config(c: Config) {
+		delete c.recording;
+		delete c.stateFile;
+		delete c.latitude;
+		delete c.longitude;
+		delete c.timezone;
+		c.lights = keys(c.lights);
+		c.rooms = keys(c.rooms);
+		c.profiles = keys(c.profiles);
+		c.groups = keys(c.groups);
+		c.remotes = keys(c.remotes);
+		for (const l of Object.values(c.lights)) {
+			l.room = hash(l.room);
+			l.coordinator = hash(l.coordinator);
 		}
+		for (const r of Object.values(c.rooms)) {
+			if (r.wake) r.wake.lights = keys(r.wake.lights);
+			r.profile = hash(r.profile);
+		}
+		for (const g of Object.values(c.groups)) {
+			g.topic = hash(g.topic);
+			g.lights = g.lights.map(hash);
+		}
+		for (const actions of Object.values(c.remotes))
+			for (const a of Object.values(actions)) {
+				if ("room" in a) a.room = hash(a.room);
+				if ("light" in a) a.light = hash(a.light);
+				if ("group" in a) a.group = hash(a.group);
+			}
 	}
-	function maskWakeInput(i: Frame["input"]) {
+	// The names an input carries outside MQTT.
+	function names(i: Input) {
 		if (i.type === "wake") {
 			i.room = hash(i.room);
 			if (i.changes.selected) i.changes.selected = i.changes.selected.map(hash);
 		}
+		if (i.type === "mode" && i.room) i.room = hash(i.room);
+		if (i.type === "config") config(i.config);
+		if ("light" in i) i.light = hash(i.light);
 	}
 	return {
 		header(source: Header) {
-			const h = structuredClone(source),
-				c = h.config;
-			delete c.recording;
-			delete c.stateFile;
-			delete c.latitude;
-			delete c.longitude;
-			delete c.timezone;
-			c.lights = keys(c.lights);
-			c.rooms = keys(c.rooms);
-			c.profiles = keys(c.profiles);
-			c.groups = keys(c.groups);
-			c.remotes = keys(c.remotes);
-			for (const l of Object.values(c.lights)) {
-				l.room = hash(l.room);
-				l.coordinator = hash(l.coordinator);
-			}
-			for (const r of Object.values(c.rooms)) {
-				if (r.wake) r.wake.lights = keys(r.wake.lights);
-				r.profile = hash(r.profile);
-			}
-			for (const g of Object.values(c.groups)) {
-				g.topic = hash(g.topic);
-				g.lights = g.lights.map(hash);
-			}
-			for (const actions of Object.values(c.remotes))
-				for (const a of Object.values(actions)) {
-					if ("room" in a) a.room = hash(a.room);
-					if ("light" in a) a.light = hash(a.light);
-					if ("group" in a) a.group = hash(a.group);
+			const h = structuredClone(source);
+			config(h.config);
+			if (h.saved.wakes) {
+				h.saved.wakes = keys(h.saved.wakes);
+				for (const w of Object.values(h.saved.wakes)) {
+					if (w.changes.selected)
+						w.changes.selected = w.changes.selected.map(hash);
+					if (w.run) {
+						w.run.started = w.run.started.map(hash);
+						if (w.run.lit) w.run.lit = hash(w.run.lit);
+					}
 				}
-			maskWakeHeader(h);
+			}
+			// The config above is already merged with it.
+			delete h.saved.overlay;
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
 			if (h.saved.vias) h.saved.vias = keys(h.saved.vias);
 			h.saved.lights = keys(h.saved.lights);
@@ -79,9 +87,7 @@ export function privacy() {
 		frame(source: Frame) {
 			const f = structuredClone(source),
 				i = f.input;
-			maskWakeInput(i);
-			if (i.type === "mode" && i.room) i.room = hash(i.room);
-			if ("light" in i) i.light = hash(i.light);
+			names(i);
 			for (const d of f.decisions) d.id = hash(d.id);
 			if (i.type === "mqtt") {
 				const [prefix, id = "", op] = i.topic.split("/");
