@@ -2,7 +2,11 @@
 	"name": "gnomon",
 	"private": true,
 	"license": "MIT",
+	"bin": {
+		"gnomon": "src/service/main.ts"
+	},
 	"scripts": {
+		"gnomon": "bun src/service/main.ts",
 		"check": "biome check . && tsc --noEmit",
 		"format": "biome check --write ."
 	},

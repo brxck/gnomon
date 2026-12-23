@@ -119,6 +119,10 @@ export class Controller {
 			id,
 			event: event.type,
 			reasons,
+			target: state.desired,
+			reported: state.confirmed,
+			sleep: state.sleep,
+			overrides: Object.keys(state.overrides),
 			command: event.type === "sent" ? event.command : command,
 		};
 		this.log.push(entry);

@@ -1,6 +1,20 @@
+#!/usr/bin/env bun
+import { existsSync } from "node:fs";
 import { connect } from "mqtt";
 import { config } from "../core/config";
-import { Controller } from "./controller";
+import { offline } from "./offline";
+import {
+	type Header,
+	type Input,
+	loadState,
+	recorder,
+	saveState,
+	serialize,
+	session,
+} from "./session";
+
+if (["report", "replay"].includes(Bun.argv[2] ?? ""))
+	process.exit(await offline(Bun.argv.slice(2)));
 
 const settings = config.parse(
 	await Bun.file(Bun.argv[2] ?? "config.json").json(),
@@ -14,7 +28,50 @@ const client = connect(process.env.MQTT_URL ?? "mqtt://localhost", {
 	queueQoSZero: false,
 	resubscribe: false,
 });
-let service: Controller | undefined;
+const path = settings.stateFile ?? "gnomon-state.json";
+const header: Header = {
+	version: 1,
+	config: settings,
+	saved: loadState(path),
+	at: Date.now(),
+	minute: minute(),
+	sun: {
+		sunrise: Number(process.env.SUNRISE ?? 360),
+		sunset: Number(process.env.SUNSET ?? 1080),
+	},
+};
+const options = settings.recording;
+if (options?.path === path) throw Error("Use separate capture and state paths");
+const record =
+	options &&
+	recorder(header, {
+		...options,
+		path: existsSync(options.path)
+			? `${options.path}.${header.at}`
+			: options.path,
+	});
+const { c: service, run } = session(
+	header,
+	(topic, value, retain = false) =>
+		client.publish(
+			topic,
+			typeof value === "string" ? value : JSON.stringify(value),
+			{ retain },
+		),
+	(e) => console.log(JSON.stringify(e)),
+);
+let previous = JSON.stringify(header.saved);
+function dispatch(input: Input) {
+	const frame = run(Date.now(), input);
+	if (input.type !== "flush" || frame.decisions.length) {
+		const body = serialize(service);
+		if (previous !== body) {
+			saveState(path, body);
+			previous = body;
+		}
+	}
+	record?.(frame);
+}
 let ready = false;
 let generation = 0;
 client.on("error", (e) => console.error(e.message));
@@ -24,26 +81,7 @@ client.on("close", () => {
 });
 client.on("connect", () => {
 	const connection = generation;
-	const current =
-		service ??
-		new Controller(
-			settings,
-			(topic, value, retain = false) => {
-				client.publish(
-					topic,
-					typeof value === "string" ? value : JSON.stringify(value),
-					{ retain },
-				);
-			},
-			Date.now,
-			minute(),
-			{
-				sunrise: Number(process.env.SUNRISE ?? 360),
-				sunset: Number(process.env.SUNSET ?? 1080),
-			},
-			(entry) => console.log(JSON.stringify(entry)),
-		);
-	service = current;
+	const current = service;
 	client.subscribe(
 		[
 			"zigbee2mqtt/+",
@@ -61,7 +99,7 @@ client.on("connect", () => {
 			setTimeout(() => {
 				if (generation !== connection) return;
 				current.announce();
-				current.tick(minute());
+				dispatch({ type: "tick", minute: minute() });
 				ready = true;
 			}, 1000);
 		},
@@ -75,13 +113,13 @@ client.on("message", (topic, bytes, packet) => {
 	} catch {
 		/* Plain MQTT switch payload */
 	}
-	service?.receive(topic, value, packet.retain);
+	dispatch({ type: "mqtt", topic, value, retained: packet.retain });
 });
 setInterval(() => {
-	if (ready) service?.flush();
+	if (ready) dispatch({ type: "flush" });
 }, 25);
 setInterval(() => {
-	if (ready) service?.tick(minute());
+	if (ready) dispatch({ type: "tick", minute: minute() });
 }, 10000);
 Bun.serve({
 	hostname: "127.0.0.1",
