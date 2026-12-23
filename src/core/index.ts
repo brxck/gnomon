@@ -220,21 +220,19 @@ export function reduce(previous: State, e: Event, now: number) {
 			}
 			if (e.type === "remote")
 				user = { ...e.set, power: e.power, user: true, transition: 0 };
-			if (e.type !== "ha" || e.context) {
-				for (const a of axes) {
-					const value =
-						e.set[a] ??
-						(e.hold?.includes(a)
-							? (s.confirmed?.[a] ?? s.desired[a])
-							: undefined);
-					if (value !== undefined)
-						s.overrides[a] = {
-							value,
-							since: now,
-							source: e.type,
-							until: now + (e.ttl ?? s.holdTtlMs),
-						};
-				}
+			for (const a of axes) {
+				const value =
+					e.set[a] ??
+					(e.hold?.includes(a)
+						? (s.confirmed?.[a] ?? s.desired[a])
+						: undefined);
+				if (value !== undefined)
+					s.overrides[a] = {
+						value,
+						since: now,
+						source: e.type,
+						until: now + (e.ttl ?? s.holdTtlMs),
+					};
 			}
 			break;
 		}
