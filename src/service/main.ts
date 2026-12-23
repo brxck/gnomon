@@ -25,7 +25,7 @@ const readClock = clock(settings);
 const at = Date.now();
 const initial = readClock(at);
 const connectClient = () =>
-	connect(process.env.MQTT_URL ?? "mqtt://localhost", {
+	connect(process.env["MQTT_URL"] ?? "mqtt://localhost", {
 		protocolVersion: 5,
 		queueQoSZero: false,
 		resubscribe: false,
@@ -74,17 +74,18 @@ function dispatch(input: Input) {
 }
 let ready = false;
 const token =
-	process.env.GNOMON_TOKEN ??
-	(process.env.GNOMON_TOKEN_FILE
-		? (await Bun.file(process.env.GNOMON_TOKEN_FILE).text()).trim()
+	process.env["GNOMON_TOKEN"] ??
+	(process.env["GNOMON_TOKEN_FILE"]
+		? (await Bun.file(process.env["GNOMON_TOKEN_FILE"]).text()).trim()
 		: undefined);
 if (token === "") throw Error("Empty GNOMON_TOKEN");
 const api = await serve(service, dispatch, initial.minute, {
-	hostname: process.env.GNOMON_HOST,
-	hosts: process.env.GNOMON_ALLOWED_HOSTS?.toLowerCase()
+	hostname: process.env["GNOMON_HOST"],
+	hosts: process.env["GNOMON_ALLOWED_HOSTS"]
+		?.toLowerCase()
 		.split(",")
 		.map((h) => h.trim()),
-	port: Number(process.env.PORT ?? 8080),
+	port: Number(process.env["PORT"] ?? 8080),
 	token,
 });
 let generation = 0;

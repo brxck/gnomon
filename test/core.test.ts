@@ -177,3 +177,22 @@ test("kelvin correction at 2700 is constant in mireds and limited by bulb", () =
 	expect(calibrated(2100, -500, range)).toBeCloseTo(2000);
 	expect(calibrated(6500, 150, range)).toBeCloseTo(6500);
 });
+
+for (const type of ["remote", "external"] as const) {
+	test(`${type} holds record their source and expiry without mutating the input`, () => {
+		const before = start();
+		const { state } = reduce(
+			before,
+			{ type, set: { kelvin: 3200 }, ttl: 500 },
+			100,
+		);
+		expect(state.overrides.kelvin).toEqual({
+			value: 3200,
+			since: 100,
+			until: 600,
+			source: type,
+		});
+		expect(before.overrides).toEqual({});
+		expect(reduce(state, tick, 600).state.overrides.kelvin).toBeUndefined();
+	});
+}

@@ -1,7 +1,8 @@
 import type { Caps } from "../core/config";
 import { Clock, SimBulb, SimCoordinator } from "./index";
 
-export function seeded(seed: number) {
+export function seeded(initialSeed: number) {
+	let seed = initialSeed;
 	return () => {
 		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 		return seed / 2 ** 32;
@@ -13,7 +14,7 @@ type Packet = {
 	payload: unknown;
 	qos: QoS;
 	retain: boolean;
-	local?: boolean;
+	local?: boolean | undefined;
 };
 export class Broker {
 	private retained = new Map<string, Packet>();
@@ -198,19 +199,24 @@ export class House {
 		this.inventory();
 	}
 	private dispatch(name: string, set?: SetLight, bound = false) {
+		if (!bound && !this.reserveSlot(name, set)) return;
+		this.deliver(name, set, bound);
+	}
+	private reserveSlot(name: string, set?: SetLight) {
 		const at = this.clock.now;
-		if (!bound) {
-			const result = this.coordinator.send(at);
-			this.attempts.push({ at, name, result, set: set ?? {} });
-			if (result === "BUFFER_FULL") {
-				this.mqtt.publish(`${root}bridge/logging`, {
-					level: "error",
-					message: result,
-					name,
-				});
-				return;
-			}
+		const result = this.coordinator.send(at);
+		this.attempts.push({ at, name, result, set: set ?? {} });
+		if (result === "BUFFER_FULL") {
+			this.mqtt.publish(`${root}bridge/logging`, {
+				level: "error",
+				message: result,
+				name,
+			});
+			return false;
 		}
+		return true;
+	}
+	private deliver(name: string, set: SetLight | undefined, bound: boolean) {
 		for (const id of this.groups.get(name) ?? [name]) {
 			const bulb = this.bulbs.get(id);
 			if (!bulb) continue;
@@ -265,7 +271,7 @@ export class House {
 		this.clock.at(ms, () => action(this));
 		return this;
 	}
-	run(end: number, check: (house: House) => void = () => {}) {
+	run(end: number, check: (house: House) => void = () => undefined) {
 		this.clock.until(end, () => check(this));
 		return this;
 	}

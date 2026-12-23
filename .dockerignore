@@ -1,0 +1,8 @@
+node_modules
+.git
+design
+docs
+examples
+test
+*.jsonl
+gnomon-state.json*

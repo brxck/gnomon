@@ -140,13 +140,18 @@ export function snapshot(
 						]
 					: [];
 			});
-			const raw = target(s.profile, s.minute, s.sun, s.sleep, {
-				brightnessPct: s.overrides.brightnessPct?.value,
-			});
+			const brightness = s.overrides.brightnessPct;
+			const raw = target(
+				s.profile,
+				s.minute,
+				s.sun,
+				s.sleep,
+				brightness ? { brightnessPct: brightness.value } : {},
+			);
 			const [low, high] = s.caps.kelvin;
 			const reciprocal =
 				1 / raw.kelvin + (1 / (2700 + s.cctOffsetK) - 1 / 2700);
-			const mode = current(config.room);
+			const roomMode = current(config.room);
 			return [
 				id,
 				{
@@ -174,11 +179,11 @@ export function snapshot(
 								? s.caps.execute_if_off && s.commanded?.asked.stage
 									? "staged"
 									: "off"
-								: mode === "paused"
-									? mode
+								: roomMode === "paused"
+									? roomMode
 									: holds.length
 										? "held"
-										: mode,
+										: roomMode,
 				},
 			];
 		}),
