@@ -109,8 +109,11 @@ export class Controller {
 	modes = new Map<string, { mode: Mode; since: number | null }>();
 	// Today's per-light history for the day strips.
 	history: History;
+	// Recent button actions per Zigbee2MQTT device, newest first, so the
+	// Settings page can pair a button by its press.
+	seen = new Map<string, { action: string; at: number }[]>();
 	constructor(
-		readonly config: Config,
+		public config: Config,
 		readonly publish: Publish,
 		readonly now: () => number,
 		minute: number,
@@ -226,6 +229,32 @@ export class Controller {
 		if (via === (l.capabilities.ctVia ?? "ct")) this.vias.delete(id);
 		else this.vias.set(id, via);
 		this.pass(id, { type: "via", ctVia: via });
+	}
+	// A settings change from the UI, like a reload. Lights, rooms and groups
+	// come from config.json alone, so only profiles, the hold length and
+	// remotes change. Each light moves to its room's curve at once, and the
+	// HA mirror gets the new target.
+	reconfigure(next: Config) {
+		this.config = next;
+		for (const [id, l] of Object.entries(next.lights)) {
+			const profile = next.profiles[next.rooms[l.room]?.profile ?? ""];
+			if (!profile || !this.states.has(id)) continue;
+			this.pass(id, { type: "config", profile, holdTtlMs: next.holdTtlMs });
+			this.publish(
+				`gnomon/target_${id}/state`,
+				this.states.get(id)?.desired,
+				true,
+			);
+		}
+	}
+	private noteAction(device: string, action: string) {
+		const list = (this.seen.get(device) ?? []).filter(
+			(a) => a.action !== action,
+		);
+		this.seen.delete(device);
+		this.seen.set(device, [{ action, at: this.now() }, ...list].slice(0, 8));
+		const oldest = this.seen.keys().next().value;
+		if (this.seen.size > 64 && oldest !== undefined) this.seen.delete(oldest);
 	}
 	tick(minute: number, sun = this.sun) {
 		this.sun = sun;
@@ -441,8 +470,10 @@ export class Controller {
 				});
 			}
 		} else if (!op) {
-			if (!retained && typeof p["action"] === "string")
+			if (!retained && typeof p["action"] === "string" && p["action"]) {
+				this.noteAction(id, p["action"]);
 				this.action(id, p["action"]);
+			}
 			if (p["state"] === "ON" || p["state"] === "OFF") {
 				const at =
 					typeof p["last_seen"] === "number"
