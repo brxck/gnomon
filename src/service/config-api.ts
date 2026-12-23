@@ -19,7 +19,7 @@ import {
 	createProfile,
 	deleteProfile,
 	deleteRemote,
-	issues,
+	issuesOf,
 	putProfile,
 	putRemote,
 	Refused,
@@ -41,9 +41,10 @@ const room = z.strictObject({ profile: id });
 const hold = z.strictObject({
 	holdTtlMs: z.number().int().min(60000).max(2592000000),
 });
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+// prefix: where the body sits in the config, so issues name the field.
+function parse<T>(schema: z.ZodType<T>, body: unknown, prefix: string[] = []) {
 	const result = schema.safeParse(body);
-	if (!result.success) throw new Refused(issues(result.error));
+	if (!result.success) throw new Refused(issuesOf(result.error, prefix));
 	return result.data;
 }
 export function configApi(
@@ -58,54 +59,95 @@ export function configApi(
 		dispatch({ type: "config", config: next });
 		return view();
 	}
-	function route(method: string, parts: string[], body: unknown): Response {
-		const [kind, a, b, ...rest] = parts;
-		if (method === "DELETE" && kind === "overlay")
-			return edit((base, o, merged) => reset(base, o, merged, parts.slice(1)));
-		if (kind === "profiles" && rest.length === 0) {
-			if (method === "POST" && a === undefined) {
+	// Method, path with * for a name, and the handler, given the names.
+	const routes: [
+		string,
+		string,
+		(names: string[], body: unknown) => Response,
+	][] = [
+		[
+			"POST",
+			"profiles",
+			(_, body) => {
 				const { name, from } = parse(create, body);
-				return edit((_, o, merged) =>
+				return edit((_b, o, merged) =>
 					createProfile(o, merged, name, from ?? null),
 				);
-			}
-			if (a !== undefined && b === undefined) {
-				if (method === "PUT") {
-					const values = parse(profile, body);
-					return edit((base, o, merged) =>
-						putProfile(base, o, merged, a, values),
-					);
-				}
-				if (method === "DELETE")
-					return edit((base, o, merged) => deleteProfile(base, o, merged, a));
-			}
-			if (method === "POST" && a !== undefined && b === "rename") {
-				const { name } = parse(rename, body);
+			},
+		],
+		[
+			"PUT",
+			"profiles/*",
+			([name = ""], body) => {
+				const values = parse(profile, body, ["profiles", name]);
 				return edit((base, o, merged) =>
-					renameProfile(base, o, merged, a, name),
+					putProfile(base, o, merged, name, values),
 				);
-			}
-		}
-		if (method === "PUT" && kind === "rooms" && a !== undefined && !b) {
-			const { profile: name } = parse(room, body);
-			return edit((base, o, merged) => setRoom(base, o, merged, a, name));
-		}
-		if (method === "PUT" && kind === "hold" && a === undefined) {
-			const { holdTtlMs } = parse(hold, body);
-			return edit((base, o) => setHoldTtl(base, o, holdTtlMs));
-		}
-		if (
-			kind === "remotes" &&
-			a !== undefined &&
-			b !== undefined &&
-			!rest.length
-		) {
-			if (method === "PUT") {
-				const action = parse(binding, body);
-				return edit((base, o) => putRemote(base, o, a, b, action));
-			}
-			if (method === "DELETE")
-				return edit((base, o, merged) => deleteRemote(base, o, merged, a, b));
+			},
+		],
+		[
+			"DELETE",
+			"profiles/*",
+			([name = ""]) =>
+				edit((base, o, merged) => deleteProfile(base, o, merged, name)),
+		],
+		[
+			"POST",
+			"profiles/*/rename",
+			([name = ""], body) => {
+				const to = parse(rename, body).name;
+				return edit((base, o, merged) =>
+					renameProfile(base, o, merged, name, to),
+				);
+			},
+		],
+		[
+			"PUT",
+			"rooms/*",
+			([key = ""], body) => {
+				const name = parse(room, body).profile;
+				return edit((base, o, merged) => setRoom(base, o, merged, key, name));
+			},
+		],
+		[
+			"PUT",
+			"hold",
+			(_, body) => {
+				const ms = parse(hold, body).holdTtlMs;
+				return edit((base, o) => setHoldTtl(base, o, ms));
+			},
+		],
+		[
+			"PUT",
+			"remotes/*/*",
+			([remote = "", button = ""], body) => {
+				const action = parse(binding, body, ["remotes", remote, button]);
+				return edit((base, o) => putRemote(base, o, remote, button, action));
+			},
+		],
+		[
+			"DELETE",
+			"remotes/*/*",
+			([remote = "", button = ""]) =>
+				edit((base, o, merged) =>
+					deleteRemote(base, o, merged, remote, button),
+				),
+		],
+	];
+	function route(method: string, parts: string[], body: unknown): Response {
+		if (method === "DELETE" && parts[0] === "overlay")
+			return edit((base, o, merged) => reset(base, o, merged, parts.slice(1)));
+		for (const [m, path, handle] of routes) {
+			const pattern = path.split("/");
+			if (
+				m === method &&
+				pattern.length === parts.length &&
+				pattern.every((p, i) => p === "*" || p === parts[i])
+			)
+				return handle(
+					parts.filter((_, i) => pattern[i] === "*"),
+					body,
+				);
 		}
 		return Response.json({ error: 404 }, { status: 404 });
 	}

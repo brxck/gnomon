@@ -4,7 +4,6 @@ import { connect } from "mqtt";
 import { config } from "../core/config";
 import { clock } from "./clock";
 import { serve } from "./http";
-import { Settings } from "./settings";
 import { offline } from "./offline";
 import {
 	type Header,
@@ -15,6 +14,7 @@ import {
 	serialize,
 	session,
 } from "./session";
+import { Settings } from "./settings";
 
 if (["report", "replay"].includes(Bun.argv[2] ?? ""))
 	process.exit(await offline(Bun.argv.slice(2)));

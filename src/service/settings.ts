@@ -2,24 +2,24 @@
 // Holds the overlay between edits; the HTTP API edits it and the session
 // applies the merged config. config.json itself is never written.
 import type { Binding, Config } from "../core/config";
+import { config } from "../core/config";
 import {
 	type Base,
+	baseline,
 	type Change,
 	changes,
 	configured,
 	type Issue,
 	isRecord,
-	issues,
+	issuesOf,
 	merge,
 	type Overlay,
 	origin,
 	overlay,
 	Refused,
 	resolve,
-	baseline,
 } from "../core/overlay";
 import type { Profile } from "../curve";
-import { config } from "../core/config";
 import { logger } from "./logger";
 
 export type Source = "config" | "overlay";
@@ -76,7 +76,7 @@ export class Settings {
 		if (shape.success) this.overlay = shape.data;
 		const result = shape.success
 			? resolve(raw, shape.data)
-			: { ok: false as const, issues: issues(shape.error, ["overlay"]) };
+			: { ok: false as const, issues: issuesOf(shape.error, ["overlay"]) };
 		if (result.ok) this.config = result.config;
 		else {
 			this.fallback = result.issues;
@@ -121,22 +121,24 @@ export class Settings {
 			Object.entries(c.rooms)
 				.filter(([, r]) => r.profile === name)
 				.map(([k]) => k);
+		// Every bound button, plus config.json's buttons removed here.
 		const remotes: ConfigView["remotes"] = {};
+		const put = (remote: string, button: string, action: Binding | null) => {
+			const buttons = remotes[remote] ?? {};
+			remotes[remote] = buttons;
+			buttons[button] = {
+				action,
+				config: base.config.remotes[remote]?.[button] ?? null,
+				source:
+					o.remotes?.[remote]?.[button] === undefined ? "config" : "overlay",
+			};
+		};
 		for (const [remote, buttons] of Object.entries(c.remotes))
 			for (const [button, action] of Object.entries(buttons))
-				(remotes[remote] ??= {})[button] = {
-					action,
-					config: base.config.remotes[remote]?.[button] ?? null,
-					source: o.remotes?.[remote]?.[button] ? "overlay" : "config",
-				};
+				put(remote, button, action);
 		for (const [remote, buttons] of Object.entries(o.remotes ?? {}))
 			for (const [button, action] of Object.entries(buttons))
-				if (action === null)
-					(remotes[remote] ??= {})[button] = {
-						action,
-						config: base.config.remotes[remote]?.[button] ?? null,
-						source: "overlay",
-					};
+				if (action === null) put(remote, button, null);
 		return {
 			fallback: this.fallback,
 			holdTtlMs: {

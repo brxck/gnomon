@@ -114,12 +114,12 @@ const dayRecord = z.object({
 // Settings saved from the UI, in brief: why they were set aside at
 // start-up if they were, how many changes there are, and each room whose
 // profile was picked here, with config.json's profile for it.
-const settings = z.object({
+const settingsRecord = z.object({
 	fallback: z.array(z.object({ path: str, message: str })).nullable(),
 	changes: n,
 	rooms: z.record(str, str.nullable()),
 });
-export type SettingsStatus = z.infer<typeof settings>;
+export type SettingsStatus = z.infer<typeof settingsRecord>;
 export const noSettings: SettingsStatus = {
 	fallback: null,
 	changes: 0,
@@ -129,7 +129,7 @@ export const statusSchema = z.object({
 	now: n,
 	broker: z.object({ connected: bool, ready: bool }),
 	house,
-	settings,
+	settings: settingsRecord,
 	profiles: z.record(str, profile),
 	rooms: z.record(str, room),
 	lights: z.record(str, light),

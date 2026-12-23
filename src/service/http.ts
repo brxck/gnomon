@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { ctVia } from "../core/config";
+import { configApi } from "./config-api";
 import type { Controller } from "./controller";
 import type { Decision, Input } from "./session";
-import { configApi } from "./config-api";
 import type { Settings } from "./settings";
 import { type Events, entry, mode, snapshot } from "./status";
 import index from "./ui/index.html";
@@ -111,6 +111,31 @@ export async function serve(
 	const authorized = (req: Request) =>
 		!options.token ||
 		req.headers.get("authorization") === `Bearer ${options.token}`;
+	function readConfig(req: Request, path: string) {
+		if (config && path === "/api/config") return config.view();
+		// The export has the location in it, so it takes the token.
+		if (config && path === "/api/config/export")
+			return authorized(req) ? config.export() : error(401);
+		return error(404);
+	}
+	async function writeConfig(req: Request, path: string) {
+		if (!config) return error(404);
+		let parts: string[];
+		try {
+			parts = path
+				.slice("/api/config/".length)
+				.split("/")
+				.filter(Boolean)
+				.map(decodeURIComponent);
+		} catch {
+			return error(400);
+		}
+		if (req.method === "DELETE") return config.write("DELETE", parts, null);
+		if (req.method !== "PUT" && req.method !== "POST") return error(405);
+		if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+			return error(415);
+		return config.write(req.method, parts, await req.json().catch(() => null));
+	}
 	const hosts = options.hosts ?? ["127.0.0.1", "localhost"];
 	const error = (status: number) =>
 		Response.json({ error: status }, { status });
@@ -160,36 +185,12 @@ export async function serve(
 				requestServer.timeout(req, 0);
 				return stream();
 			}
-			if (config && path === "/api/config") return config.view();
-			// The export has the location in it, so it takes the token.
-			if (config && path === "/api/config/export")
-				return authorized(req) ? config.export() : error(401);
+			if (path.startsWith("/api/config")) return readConfig(req, path);
 			const asset = assets.get(path);
 			return asset ? new Response(asset) : error(404);
 		}
 		if (!authorized(req)) return error(401);
-		if (path.startsWith("/api/config/")) {
-			if (!config) return error(404);
-			let parts: string[];
-			try {
-				parts = path
-					.slice("/api/config/".length)
-					.split("/")
-					.filter(Boolean)
-					.map(decodeURIComponent);
-			} catch {
-				return error(400);
-			}
-			if (req.method === "DELETE") return config.write("DELETE", parts, null);
-			if (req.method !== "PUT" && req.method !== "POST") return error(405);
-			if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
-				return error(415);
-			return config.write(
-				req.method,
-				parts,
-				await req.json().catch(() => null),
-			);
-		}
+		if (path.startsWith("/api/config/")) return writeConfig(req, path);
 		if (req.method === "DELETE" && path.startsWith("/api/calibration/")) {
 			let resetLight: string;
 			try {

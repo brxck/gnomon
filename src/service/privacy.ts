@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { Config } from "../core/config";
-import type { Frame, Header } from "./session";
+import type { Frame, Header, Input } from "./session";
 export function privacy() {
 	const salt = randomBytes(32);
 	const hash = (id: string) =>
@@ -45,6 +45,12 @@ export function privacy() {
 				if ("group" in a) a.group = hash(a.group);
 			}
 	}
+	// The names an input carries outside MQTT.
+	function names(i: Input) {
+		if (i.type === "mode" && i.room) i.room = hash(i.room);
+		if (i.type === "config") config(i.config);
+		if ("light" in i) i.light = hash(i.light);
+	}
 	return {
 		header(source: Header) {
 			const h = structuredClone(source);
@@ -65,9 +71,7 @@ export function privacy() {
 		frame(source: Frame) {
 			const f = structuredClone(source),
 				i = f.input;
-			if (i.type === "mode" && i.room) i.room = hash(i.room);
-			if (i.type === "config") config(i.config);
-			if ("light" in i) i.light = hash(i.light);
+			names(i);
 			for (const d of f.decisions) d.id = hash(d.id);
 			if (i.type === "mqtt") {
 				const [prefix, id = "", op] = i.topic.split("/");
