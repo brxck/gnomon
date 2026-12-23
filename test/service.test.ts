@@ -1,16 +1,17 @@
 import { expect, test } from "bun:test";
+import { axes } from "../src/core";
 import { config } from "../src/core/config";
 import { Controller } from "../src/service/controller";
 import { color, House, white } from "../src/sim/house";
-import { converge, fuzz, invariants } from "../src/sim/scenario";
+import { converge, fuzz, invariants, settled } from "../src/sim/scenario";
 
 function start(h: House, stage = false, offset = 0) {
 	const cfg = config.parse({
 		verifiedModels: ["Hue White Ambiance"],
 		profiles: { day: {} },
 		rooms: {
-			a: { profile: "day", sleepEntity: "a" },
-			b: { profile: "day", sleepEntity: "b" },
+			a: { profile: "day" },
+			b: { profile: "day" },
 		},
 		lights: Object.fromEntries(
 			[...h.bulbs].map(([id, b]) => [
@@ -49,14 +50,14 @@ function start(h: House, stage = false, offset = 0) {
 	const c = new Controller(
 		cfg,
 		(topic, value, retain) =>
-			h.mqtt.publish(topic, value, { retain, context: "self" }),
+			h.mqtt.publish(topic, value, { retain, local: true }),
 		() => h.clock.now,
 		0,
 		{ sunrise: 360, sunset: 1080 },
 		() => {},
 	);
 	const stop = h.mqtt.subscribe("#", (p) => {
-		if (p.context !== "self" || !p.topic.endsWith("/set"))
+		if (!p.local || !p.topic.endsWith("/set"))
 			c.receive(p.topic, p.payload, p.retain);
 	});
 	let running = true;
@@ -76,12 +77,16 @@ function start(h: House, stage = false, offset = 0) {
 	};
 }
 function safe(c: Controller, h: House, off = false) {
+	const latest = c.log.at(-1) as { at: number; reasons: string[] } | undefined;
+	const s = c.states.get("lamp");
 	invariants(h, "lamp", {
 		off,
-		override: Boolean(
-			Object.keys(c.states.get("lamp")?.overrides ?? {}).length,
+		inferredDuringGrace: axes.some(
+			(a) =>
+				latest?.at === h.clock.now &&
+				latest.reasons.includes(`${a} inferred`) &&
+				h.clock.now < (s?.claims[a]?.until ?? 0),
 		),
-		userAction: false,
 	});
 }
 test("late echo and mode drift never claim user intent", () => {
@@ -170,7 +175,7 @@ test("continuous adaptation, room sleep and pause", () => {
 	h.run(4000);
 	expect(b.value.brightnessPct).toBe(100);
 });
-test("restart from retained state ignores retained presses", () => {
+test("restart ignores retained switch state and presses", () => {
 	const h = new House();
 	h.light("lamp", {}, false);
 	h.group("pair", "lamp");
@@ -183,7 +188,7 @@ test("restart from retained state ignores retained presses", () => {
 	const { c } = start(h);
 	h.run(1500);
 	expect(c.states.get("lamp")).toMatchObject({
-		sleep: true,
+		sleep: false,
 		confirmed: { on: false },
 	});
 	expect(h.attempts).toHaveLength(0);
@@ -203,7 +208,7 @@ test("hold repeats until release", () => {
 test("seeded bound interleavings with loss and jitter", () => {
 	for (let seed = 1; seed <= 100; seed++) {
 		let service: Controller | undefined;
-		fuzz(
+		const house = fuzz(
 			seed,
 			80,
 			5000,
@@ -220,9 +225,42 @@ test("seeded bound interleavings with loss and jitter", () => {
 			},
 			(h) => {
 				if (service) safe(service, h);
-				if (h.attempts.at(-1)?.set.state) throw Error("Adaptive power");
+				if (h.attempts.at(-1)?.set.state) throw Error("Automatic power");
 			},
 		);
+		const bulb = house.bulbs.get("lamp");
+		if (!bulb || !service) throw Error("Missing fixture");
+		const c = service;
+		bulb.drop = 0;
+		const remote = house.remote("tail", "pair");
+		house.run(6000);
+		remote.switch(true);
+		for (let t = 7000; t <= 80000; t += 1000) house.at(t, () => c.tick(720));
+		house.run(37600);
+		const state = () => {
+			const s = c.states.get("lamp");
+			if (!s) throw Error("Missing lamp");
+			return s;
+		};
+		settled(state(), bulb.value);
+		house.run(40000);
+		const before = bulb.value.brightnessPct;
+		expect(bulb.value.on).toBeTrue();
+		remote.dimmer(bulb.value.brightnessPct > 50 ? "down" : "up");
+		house.run(40001);
+		const brightnessPct = bulb.value.brightnessPct;
+		expect(Math.abs(brightnessPct - before)).toBeGreaterThan(2);
+		house.run(71600, () => {
+			if (bulb.value.brightnessPct !== brightnessPct)
+				throw Error(`Reverted press seed ${seed}`);
+		});
+		settled(state(), bulb.value, { brightnessPct });
+		remote.switch(false);
+		house.run(72100);
+		expect(state().overrides).toEqual({});
+		remote.switch(true);
+		house.run(74000);
+		settled(state(), bulb.value);
 	}
 });
 test("model verification blocks staging on other devices", () => {

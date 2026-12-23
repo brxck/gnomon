@@ -15,6 +15,10 @@ export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 export const config = z
 	.strictObject({
+		holdTtlMs: z.number().positive().default(43200000),
+		latitude: z.number().min(-90).max(90).optional(),
+		longitude: z.number().min(-180).max(180).optional(),
+		timezone: id.optional(),
 		stateFile: id.optional(),
 		recording: z
 			.strictObject({
@@ -25,7 +29,7 @@ export const config = z
 			.optional(),
 		verifiedModels: z.array(id).default([]),
 		profiles: map(profile),
-		rooms: map(z.object({ profile: id, sleepEntity: id })),
+		rooms: map(z.object({ profile: id })),
 		lights: map(
 			z.object({
 				room: id,
@@ -50,7 +54,6 @@ export const config = z
 						light: id,
 						set: values.partial().refine((v) => Object.keys(v).length > 0),
 					}),
-					z.strictObject({ haAction: id, data: map(z.unknown()).optional() }),
 				]),
 			),
 		),
@@ -65,14 +68,12 @@ export const config = z
 				g.lights.every((l) => Object.hasOwn(c.lights, l)),
 			) &&
 			Object.values(c.remotes).every((buttons) =>
-				Object.values(buttons).every(
-					(b) =>
-						"haAction" in b ||
-						("room" in b
-							? Object.hasOwn(c.rooms, b.room)
-							: "group" in b
-								? Object.hasOwn(c.groups, b.group)
-								: Object.hasOwn(c.lights, b.light)),
+				Object.values(buttons).every((b) =>
+					"room" in b
+						? Object.hasOwn(c.rooms, b.room)
+						: "group" in b
+							? Object.hasOwn(c.groups, b.group)
+							: Object.hasOwn(c.lights, b.light),
 				),
 			),
 		"Unknown binding",

@@ -1,6 +1,9 @@
 import {
 	appendFileSync,
+	closeSync,
 	existsSync,
+	fsyncSync,
+	openSync,
 	readFileSync,
 	renameSync,
 	writeFileSync,
@@ -14,6 +17,7 @@ import { privacy } from "./privacy";
 
 const hold = z.object({ value: z.number(), until: z.number().nullable() });
 const snapshot = z.object({
+	version: z.literal(1).optional(),
 	offsets: z.record(z.string(), offsetK).optional(),
 	switches: z.record(z.string(), z.boolean()),
 	lights: z.record(
@@ -22,29 +26,63 @@ const snapshot = z.object({
 	),
 });
 export type Snapshot = z.infer<typeof snapshot>;
+export function migrate(input: unknown): Snapshot {
+	return { ...snapshot.parse(input), version: 1 };
+}
 export function loadState(path: string): Snapshot {
-	return existsSync(path)
-		? snapshot.parse(JSON.parse(readFileSync(path, "utf8")))
-		: { switches: {}, lights: {} };
+	if (existsSync(path)) {
+		const text = readFileSync(path, "utf8");
+		try {
+			return migrate(JSON.parse(text));
+		} catch (error) {
+			const bad = `${path}.bad-${Date.now()}`;
+			renameSync(path, bad);
+			console.error("Invalid state moved to", bad, error);
+		}
+	}
+	return { version: 1, switches: {}, lights: {} };
 }
 export function saveState(path: string, body: string) {
 	const tmp = `${path}.${crypto.randomUUID()}`;
-	writeFileSync(tmp, body, { mode: 0o600, flag: "wx" });
+	const fd = openSync(tmp, "wx", 0o600);
+	try {
+		writeFileSync(fd, body);
+		fsyncSync(fd);
+	} finally {
+		closeSync(fd);
+	}
 	renameSync(tmp, path);
 }
+// Preserve unresolved IEEE entries across saves before bridge discovery.
+const pending = new WeakMap<Controller, Snapshot>();
 export function restore(c: Controller, saved: Snapshot) {
 	for (const [key, on] of Object.entries(saved.switches))
 		if (c.switches.has(key)) c.switches.set(key, on);
-	for (const [id, s] of c.states) {
-		const offset = saved.offsets?.[id];
+	const remaining = structuredClone(saved);
+	pending.set(c, remaining);
+	const started = c.now();
+	function apply(id: string, key: string) {
+		const s = c.states.get(id);
+		if (!s) return;
+		const offset = remaining.offsets?.[key];
 		if (typeof offset === "number") {
 			c.offsets.set(id, offset);
 			s.cctOffsetK = offset;
 		}
 		for (const axis of ["brightnessPct", "kelvin"] as const) {
-			const h = saved.lights[id]?.[axis];
-			if (h) s.overrides[axis] = { value: h.value, until: h.until ?? Infinity };
+			const h = remaining.lights[key]?.[axis];
+			if (h && s.confirmed?.on !== false && !s.overrides[axis])
+				s.overrides[axis] = {
+					value: h.value,
+					until: Math.min(h.until ?? Infinity, started + s.holdTtlMs),
+				};
 		}
+		delete remaining.lights[key];
+		delete remaining.offsets?.[key];
+	}
+	c.onAddress = apply;
+	for (const id of c.states.keys()) {
+		apply(id, id);
 		const room = c.config.lights[id]?.room;
 		c.pass(id, {
 			type: "sleep",
@@ -55,12 +93,20 @@ export function restore(c: Controller, saved: Snapshot) {
 	}
 }
 export function serialize(c: Controller) {
+	const unresolved = pending.get(c);
+	const lights = new Map(Object.entries(unresolved?.lights ?? {}));
+	const offsets = new Map(Object.entries(unresolved?.offsets ?? {}));
+	for (const [id, state] of c.states) {
+		const key = c.addresses.get(id) ?? id;
+		lights.set(key, state.overrides);
+		const offset = c.offsets.get(id);
+		if (offset !== undefined) offsets.set(key, offset);
+	}
 	return JSON.stringify({
-		offsets: c.offsets.size ? Object.fromEntries(c.offsets) : undefined,
+		version: 1,
+		offsets: offsets.size ? Object.fromEntries(offsets) : undefined,
 		switches: Object.fromEntries(c.switches),
-		lights: Object.fromEntries(
-			Array.from(c.states, ([id, s]) => [id, s.overrides]),
-		),
+		lights: Object.fromEntries(lights),
 	});
 }
 export type Header = {
@@ -74,7 +120,7 @@ export type Header = {
 export type Input =
 	| { type: "calibrate"; light: string; cctOffsetK: number }
 	| { type: "mqtt"; topic: string; value: unknown; retained: boolean }
-	| { type: "tick"; minute: number }
+	| { type: "tick"; minute: number; sun?: Sun }
 	| { type: "flush" };
 export type Decision = {
 	id: string;
@@ -115,7 +161,7 @@ export function session(
 			decisions = [];
 			if (input.type === "mqtt")
 				c.receive(input.topic, input.value, input.retained);
-			else if (input.type === "tick") c.tick(input.minute);
+			else if (input.type === "tick") c.tick(input.minute, input.sun);
 			else if (input.type === "calibrate") {
 				if (c.states.has(input.light)) {
 					c.offsets.set(input.light, input.cctOffsetK);
