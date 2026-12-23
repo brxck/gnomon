@@ -97,6 +97,9 @@ export const roomName = (id: string) => {
 };
 export const hasColour = (l: Light) =>
 	l.caps.colourModes.some((m) => m !== "brightness");
+// Lights that can take white as xy, as xyWhite in src/core/config.
+export const canWhiteViaColour = (l: Light) =>
+	l.caps.colourModes.includes("xy") && l.caps.kelvin[0] >= 1667;
 
 const axisWord = { brightnessPct: "brightness", kelvin: "colour" } as const;
 const sourceWord: Record<string, string> = {

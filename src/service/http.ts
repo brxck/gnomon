@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ctVia } from "../core/config";
 import type { Controller } from "./controller";
 import type { Decision, Input } from "./session";
 import { type Events, entry, mode, snapshot } from "./status";
@@ -12,6 +13,7 @@ const calibration = z.strictObject({
 		.multipleOf(25)
 		.transform((k) => Math.max(-1000, Math.min(1000, k))),
 });
+const whiteVia = z.strictObject({ light: z.string().min(1), ctVia });
 const encode = new TextEncoder();
 function encodeEvent<K extends keyof Events>(key: K, data: Events[K]) {
 	return encode.encode(`event: ${key}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -99,6 +101,29 @@ export async function serve(
 	const hosts = options.hosts ?? ["127.0.0.1", "localhost"];
 	const error = (status: number) =>
 		Response.json({ error: status }, { status });
+	// White via colour for one light; xy only where the light can take it.
+	function white(body: unknown) {
+		const result = whiteVia.safeParse(body);
+		if (!result.success) return error(400);
+		const { light: id, ctVia: via } = result.data;
+		if (!c.states.has(id)) return error(404);
+		if (!c.canVia(id, via)) return error(400);
+		dispatch({ type: "via", light: id, ctVia: via });
+		return Response.json(read().lights[id]);
+	}
+	function putMode(body: unknown) {
+		const result = setMode.safeParse(body);
+		if (!result.success) return error(400);
+		const { room } = result.data;
+		if (room && !Object.hasOwn(c.config.rooms, room)) return error(404);
+		dispatch({ type: "mode", ...result.data });
+		const status = read();
+		return Response.json(room ? status.rooms[room] : status.house);
+	}
+	const puts = new Map([
+		["/api/mode", putMode],
+		["/api/white", white],
+	]);
 	async function handle(req: Request, requestServer: Bun.Server<undefined>) {
 		const host = req.headers.get("host")?.toLowerCase();
 		const origin = req.headers.get("origin");
@@ -150,15 +175,8 @@ export async function serve(
 		if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
 			return error(415);
 		const body = await req.json().catch(() => null);
-		if (path === "/api/mode") {
-			const result = setMode.safeParse(body);
-			if (!result.success) return error(400);
-			const { room } = result.data;
-			if (room && !Object.hasOwn(c.config.rooms, room)) return error(404);
-			dispatch({ type: "mode", ...result.data });
-			const status = read();
-			return Response.json(room ? status.rooms[room] : status.house);
-		}
+		const put = puts.get(path);
+		if (put) return put(body);
 		if (path !== "/calibration" && path !== "/api/calibration")
 			return error(404);
 		const result = calibration.safeParse(body);

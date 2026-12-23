@@ -1,5 +1,5 @@
 import { type Command, type Event, initial, reduce, type State } from "../core";
-import type { Caps, Config } from "../core/config";
+import { type Caps, type Config, type CtVia, xyWhite } from "../core/config";
 import { Bucket, Queue } from "../core/queue";
 import { kelvinToXy, xyToKelvin } from "../core/xy";
 import { clamp, type Sun, type Values } from "../curve";
@@ -91,6 +91,8 @@ export class Controller {
 	}
 	states = new Map<string, State>();
 	offsets = new Map<string, number>();
+	// White via colour, where the page set it apart from config.
+	vias = new Map<string, CtVia>();
 	queues = new Map<string, Queue>();
 	switches = new Map<string, boolean>([
 		["pause", false],
@@ -210,6 +212,20 @@ export class Controller {
 			state.caps.colourModes.some((m) => m !== "brightness"),
 		);
 		this.output(entry);
+	}
+	// Whether a light may send white this way.
+	canVia(id: string, via: CtVia) {
+		const s = this.states.get(id);
+		return !!s && (via === "ct" || xyWhite(s.caps));
+	}
+	// White via colour from the page. Config's choice is the default, and
+	// only a different one is saved. The colour target is re-sent at once.
+	whiteVia(id: string, via: CtVia) {
+		const l = this.config.lights[id];
+		if (!l || !this.canVia(id, via)) return;
+		if (via === (l.capabilities.ctVia ?? "ct")) this.vias.delete(id);
+		else this.vias.set(id, via);
+		this.pass(id, { type: "via", ctVia: via });
 	}
 	tick(minute: number, sun = this.sun) {
 		this.sun = sun;

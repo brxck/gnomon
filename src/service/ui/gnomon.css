@@ -1147,6 +1147,28 @@ time {
 	color: var(--ink);
 	font-weight: 600;
 }
+/* White via colour: the display menu's checkbox row, under the config row. */
+.via > button {
+	display: grid;
+	grid-template-columns: 1fr 16px;
+	gap: 10px;
+	align-items: start;
+	width: 100%;
+	margin-top: 10px;
+	padding: 10px 0 0;
+	border: 0;
+	border-top: 1px solid var(--line);
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	min-height: 44px;
+}
+.via > button:disabled {
+	cursor: default;
+	color: var(--ink-3);
+}
 .more-link {
 	display: flex;
 	align-items: center;
@@ -2631,7 +2653,7 @@ html,
 	text-transform: uppercase;
 	color: var(--ink-3);
 }
-.menu .box {
+:is(.menu, .via) .box {
 	flex: none;
 	display: grid;
 	place-items: center;
@@ -2641,12 +2663,12 @@ html,
 	border: 1.5px solid var(--ink-3);
 	border-radius: 4px;
 }
-.menu .box.on {
+:is(.menu, .via) .box.on {
 	background: var(--accent);
 	border-color: var(--accent);
 	color: var(--accent-ink);
 }
-.menu .box .ico {
+:is(.menu, .via) .box .ico {
 	width: 12px;
 	height: 12px;
 	color: inherit;

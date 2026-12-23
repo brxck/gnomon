@@ -3,11 +3,19 @@ import { profile, range, values } from "../curve";
 
 export const offsetK = z.number().min(-1700).max(7300);
 const id = z.string().min(1);
+// How white is sent: as a colour temperature, or as xy on the locus.
+export const ctVia = z.enum(["ct", "xy"]);
+export type CtVia = z.infer<typeof ctVia>;
+// Whether a light can take white as xy, as the checks below require.
+export const xyWhite = (c: {
+	colourModes: readonly string[];
+	kelvin: readonly [number, number];
+}) => c.colourModes.includes("xy") && c.kelvin[0] >= 1667;
 export const capabilities = z
 	.strictObject({
 		kelvin: range,
 		colourModes: z.array(z.enum(["ct", "xy", "hs", "brightness"])).nonempty(),
-		ctVia: z.enum(["ct", "xy"]).optional(),
+		ctVia: ctVia.optional(),
 		miredStep: z.number().positive(),
 		brightnessStep: z.number().positive(),
 		execute_if_off: z.boolean().default(false),

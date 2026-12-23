@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { z } from "zod";
 import type { Command, State } from "../core";
-import { type Config, offsetK } from "../core/config";
+import { type Config, type CtVia, ctVia, offsetK } from "../core/config";
 import type { Sun, Values } from "../curve";
 import { Controller } from "./controller";
 import { savedHistory } from "./history";
@@ -27,6 +27,8 @@ const hold = z.object({
 const snapshot = z.object({
 	version: z.literal(1).optional(),
 	offsets: z.record(z.string(), offsetK).optional(),
+	// White via colour, where the page set it apart from config.
+	vias: z.record(z.string(), ctVia).optional(),
 	switches: z.record(z.string(), z.boolean()),
 	// Room modes (house under "") and when each started.
 	modes: z
@@ -73,6 +75,13 @@ export function saveState(path: string, body: string) {
 	}
 	renameSync(tmp, path);
 }
+// A saved White via colour, if the light can still take it.
+function restoreVia(c: Controller, id: string, via: CtVia | undefined) {
+	const s = c.states.get(id);
+	if (!s || !via || !c.canVia(id, via)) return;
+	c.vias.set(id, via);
+	s.caps = { ...s.caps, ctVia: via };
+}
 // Preserve unresolved IEEE entries across saves before bridge discovery.
 const pending = new WeakMap<Controller, Snapshot>();
 export function restore(c: Controller, saved: Snapshot) {
@@ -92,6 +101,7 @@ export function restore(c: Controller, saved: Snapshot) {
 			c.offsets.set(id, offset);
 			s.cctOffsetK = offset;
 		}
+		restoreVia(c, id, remaining.vias?.[key]);
 		for (const axis of ["brightnessPct", "kelvin"] as const) {
 			const h = remaining.lights[key]?.[axis];
 			if (h && s.confirmed?.on !== false && !s.overrides[axis])
@@ -105,6 +115,7 @@ export function restore(c: Controller, saved: Snapshot) {
 		}
 		delete remaining.lights[key];
 		delete remaining.offsets?.[key];
+		delete remaining.vias?.[key];
 	}
 	c.history.load(saved.history, c.states.keys());
 	c.onAddress = apply;
@@ -124,15 +135,19 @@ export function serialize(c: Controller, history = true) {
 	const unresolved = pending.get(c);
 	const lights = new Map(Object.entries(unresolved?.lights ?? {}));
 	const offsets = new Map(Object.entries(unresolved?.offsets ?? {}));
+	const vias = new Map(Object.entries(unresolved?.vias ?? {}));
 	for (const [id, state] of c.states) {
 		const key = c.addresses.get(id) ?? id;
 		lights.set(key, state.overrides);
 		const offset = c.offsets.get(id);
 		if (offset !== undefined) offsets.set(key, offset);
+		const via = c.vias.get(id);
+		if (via !== undefined) vias.set(key, via);
 	}
 	return JSON.stringify({
 		version: 1,
 		offsets: offsets.size ? Object.fromEntries(offsets) : undefined,
+		vias: vias.size ? Object.fromEntries(vias) : undefined,
 		switches: Object.fromEntries(c.switches),
 		modes: Object.fromEntries(c.modes),
 		lights: Object.fromEntries(lights),
@@ -149,6 +164,7 @@ export type Header = {
 };
 export type Input =
 	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
+	| { type: "via"; light: string; ctVia: CtVia }
 	| {
 			type: "mode";
 			room?: string | undefined;
@@ -205,7 +221,8 @@ export function session(
 					else c.offsets.set(input.light, input.cctOffsetK);
 					c.pass(input.light, input);
 				}
-			} else c.flush();
+			} else if (input.type === "via") c.whiteVia(input.light, input.ctVia);
+			else c.flush();
 			return { at, input, decisions };
 		},
 	};

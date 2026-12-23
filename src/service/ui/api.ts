@@ -52,3 +52,7 @@ export const setCalibration = (
 	send("PUT", "/api/calibration", { light, cctOffsetK });
 export const resetCalibration = (light: string): Promise<Events["light"]> =>
 	send("DELETE", `/api/calibration/${encodeURIComponent(light)}`);
+export const setWhiteVia = (
+	light: string,
+	ctVia: "ct" | "xy",
+): Promise<Events["light"]> => send("PUT", "/api/white", { light, ctVia });
