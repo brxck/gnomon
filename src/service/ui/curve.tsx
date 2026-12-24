@@ -430,6 +430,13 @@ function MomentList(p: { now: DayMoments; was: DayMoments }) {
 	);
 }
 
+// Under the date: today's sun, or the profile's fixed day.
+function dayLine(p: Profile, today: { sunrise: number; sunset: number }) {
+	return p.day.mode === "fixed"
+		? `Fixed day ${hhmm(p.day.sunrise)}–${hhmm(p.day.sunset)}`
+		: `Sunrise ${hhmm(today.sunrise)} · sunset ${hhmm(today.sunset)}`;
+}
+
 export function CurvePage({ store }: { store: Store }) {
 	// The saved settings' sources and baselines, refreshed when they change.
 	const changes = store.settings.value.changes;
@@ -486,9 +493,7 @@ export function CurvePage({ store }: { store: Store }) {
 				<div>
 					<div class="meta">
 						<span>{dateLabel(store.serviceNow(), store.offset.value)}</span>
-						<span>
-							Sunrise {hhmm(day.sunrise)} · sunset {hhmm(day.sunset)}
-						</span>
+						<span>{dayLine(shown, day)}</span>
 					</div>
 					<h1>Curve</h1>
 				</div>

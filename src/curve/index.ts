@@ -18,7 +18,22 @@ const window = (min: number, max: number) =>
 			message: "Not before must be at or before Not after",
 		})
 		.prefault({});
+// The day the curve follows: the real sun, or the same hand-picked
+// sunrise and sunset every day. Fixed times ignore the windows below.
+export const MIN_FIXED_DAY = 60;
+export const day = z
+	.strictObject({
+		mode: z.enum(["solar", "fixed"]).default("solar"),
+		sunrise: z.number().min(0).max(1440).default(420),
+		sunset: z.number().min(0).max(1440).default(1140),
+	})
+	.refine((d) => d.sunset - d.sunrise >= MIN_FIXED_DAY, {
+		path: ["sunset"],
+		message: "Sunset must be at least an hour after sunrise",
+	})
+	.prefault({});
 export const profile = z.strictObject({
+	day,
 	fullDayElevation: z.number().positive().max(90).default(45),
 	kelvin: range.default([2200, 5500]),
 	sunrise: window(180, 600),
@@ -30,4 +45,13 @@ export const profile = z.strictObject({
 	warmOnDim: z.boolean().default(false),
 });
 export type Profile = z.infer<typeof profile>;
-export { clamp, elevation, position, type Sun, target } from "./solar";
+export {
+	clamp,
+	daySun,
+	elevation,
+	fixedSun,
+	position,
+	type Sun,
+	target,
+	times,
+} from "./solar";

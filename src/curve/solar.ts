@@ -24,6 +24,38 @@ function event(time: number, w: Profile["sunrise"]) {
 	return clamp(time + w.offset, w.earliest, w.latest);
 }
 
+const rad = Math.PI / 180;
+// A sun that is the same every day: it crosses the horizon at the given
+// times, peaks at `peak` degrees halfway between them and is symmetric
+// about that noon. No date or place, so no azimuth geometry either.
+export function fixedSun(
+	d: { sunrise: number; sunset: number },
+	peak: number,
+): Sun {
+	const half = Math.max(1, (d.sunset - d.sunrise) / 2);
+	const c = Math.cos((half * Math.PI) / 720);
+	const amplitude = Math.sin(peak * rad) / (1 - c);
+	return {
+		sunrise: d.sunrise,
+		sunset: d.sunset,
+		geometry: { noon: d.sunrise + half, base: -amplitude * c, amplitude },
+	};
+}
+const isFixed = (p: Profile) => p.day?.mode === "fixed";
+// The sun a profile follows: today's, or its fixed day.
+export function daySun(p: Profile, sun: Sun): Sun {
+	return isFixed(p) ? fixedSun(p.day, p.fullDayElevation ?? 45) : sun;
+}
+// A profile's sunrise and sunset: the real ones moved by its windows, or
+// its fixed times.
+export function times(p: Profile, sun: Pick<Sun, "sunrise" | "sunset">) {
+	if (isFixed(p)) return { sunrise: p.day.sunrise, sunset: p.day.sunset };
+	return {
+		sunrise: event(sun.sunrise, p.sunrise),
+		sunset: event(sun.sunset, p.sunset),
+	};
+}
+
 // Sine of elevation = sin(latitude) sin(declination) +
 // cos(latitude) cos(declination) cos(hour angle).
 export function elevation(minute: number, g: NonNullable<Sun["geometry"]>) {
@@ -35,14 +67,14 @@ export function elevation(minute: number, g: NonNullable<Sun["geometry"]>) {
 export function target(
 	p: Profile,
 	time: number,
-	sun: Sun,
+	today: Sun,
 	sleep = false,
 	overrides: Partial<Values> = {},
 ): Values {
 	if (sleep) return { ...p.sleep, ...overrides };
 	const t = ((time % 1440) + 1440) % 1440;
-	const rise = event(sun.sunrise, p.sunrise),
-		set = event(sun.sunset, p.sunset);
+	const sun = daySun(p, today);
+	const { sunrise: rise, sunset: set } = times(p, today);
 	const daylight = ease((t - rise) / 90) * ease((p.bedtime - t) / p.dimMinutes);
 	const brightnessPct =
 		overrides.brightnessPct ?? p.eveningPct + (100 - p.eveningPct) * daylight;
@@ -80,7 +112,6 @@ export function target(
 	};
 }
 
-const rad = Math.PI / 180;
 // Where the sun is at a local minute: elevation above the horizon and
 // azimuth clockwise from north, both in degrees. Azimuth needs the latitude
 // and declination; without them, or without geometry at all, the sun is

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { axes, type State } from "../core";
 import { capabilities, ctVia } from "../core/config";
 import { run, wake } from "../core/wake";
-import { clamp, position, profile, type Sun, target, values } from "../curve";
+import { position, profile, type Sun, target, times, values } from "../curve";
 import type { Controller } from "./controller";
 import { lightHistory } from "./history";
 import { schedule } from "./schedule";
@@ -278,15 +278,12 @@ export function snapshot(
 	const since = (id = "") => c.modes.get(id)?.since ?? null;
 	const curves: Status["house"]["curves"] = Object.fromEntries(
 		Object.entries(c.config.profiles).map(([id, p]) => {
-			const time = (key: "sunrise" | "sunset") =>
-				clamp(c.sun[key] + p[key].offset, p[key].earliest, p[key].latest);
 			return [
 				id,
 				{
 					point: target(p, minute, c.sun),
 					moments: {
-						sunrise: time("sunrise"),
-						sunset: time("sunset"),
+						...times(p, c.sun),
 						eveningDim: p.bedtime - p.dimMinutes,
 						bedtime: p.bedtime,
 					},

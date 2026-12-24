@@ -3,7 +3,7 @@
 import { type Signal, signal, useComputed } from "@preact/signals";
 import { setMode } from "./api";
 import { setRoomProfile } from "./config";
-import { bars, curveAt, marks, previewOf, sunAt } from "./day";
+import { bars, curveAt, marks, previewOf, sunAt, sunDay } from "./day";
 import {
 	clockTime,
 	dateLabel,
@@ -273,7 +273,14 @@ function NowCard({ store }: { store: Store }) {
 					/>
 				</div>
 			</section>
-			{day ? <Horizon day={day} minute={minute} preview={t} /> : null}
+			{day ? (
+				<Horizon
+					day={sunDay(day, profile)}
+					minute={minute}
+					preview={t}
+					fixed={profile.day.mode === "fixed"}
+				/>
+			) : null}
 		</>
 	);
 }
@@ -425,9 +432,10 @@ function LightRow({ store, id }: { store: Store; id: string }) {
 // with every light's strip.
 function AxisCard({ store }: { store: Store }) {
 	const house = store.house.value;
-	const day = store.day.value;
-	const { samples } = houseProfile(store);
-	if (!house || !day) return null;
+	const today = store.day.value;
+	const { profile, samples } = houseProfile(store);
+	if (!house || !today) return null;
+	const day = sunDay(today, profile);
 	return (
 		<div class="card axis-card" aria-hidden="true">
 			<div class="light axisrow">

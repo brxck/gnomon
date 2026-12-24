@@ -2,7 +2,7 @@
 // Pure, so tests can use it.
 import type { Action, Binding } from "../../core/config";
 import type { Change } from "../../core/overlay";
-import { GROUPS } from "./fields";
+import { type Field, GROUPS, type Group } from "./fields";
 import { fmtK, roomName, span } from "./format";
 
 export type Kind =
@@ -176,13 +176,17 @@ export const sameBinding = (a: Binding | null, b: Binding | null) =>
 	JSON.stringify(a) === JSON.stringify(b);
 
 // A profile field's dotted path in words, such as "Sunset shift".
+function inGroup(g: Group, f: Field) {
+	if (g.title === "Sunrise" || g.title === "Sunset")
+		return `${g.title} ${f.label.toLowerCase()}`;
+	if (g.title === "Day")
+		return f.kind === "choice" ? "Day" : `Fixed ${f.label.toLowerCase()}`;
+	return f.label;
+}
 function fieldName(path: string) {
 	for (const g of GROUPS)
 		for (const f of g.fields)
-			if (f.key === path || f.key.startsWith(`${path}.`))
-				return g.title === "Sunrise" || g.title === "Sunset"
-					? `${g.title} ${f.label.toLowerCase()}`
-					: f.label;
+			if (f.key === path || f.key.startsWith(`${path}.`)) return inGroup(g, f);
 	return path;
 }
 export const hours = (ms: number) => {
