@@ -622,6 +622,19 @@ export class Controller {
 				}
 			} else {
 				for (const id of lights) {
+					const hold = this.holds.get(id);
+					const now = this.now();
+					if (
+						"step" in a &&
+						a.repeatMs &&
+						hold?.by === remote &&
+						now < hold.end &&
+						Math.sign(hold.step) === Math.sign(a.step)
+					) {
+						// The remote sends updates, so silence can stand in for release.
+						hold.end = now + Math.min(10000, 2 * hold.period);
+						continue;
+					}
 					this.holds.delete(id);
 					if ("set" in a)
 						this.pass(id, {
@@ -640,10 +653,10 @@ export class Controller {
 							this.holds.set(id, {
 								by: remote,
 								step: a.step,
-								next: this.now() + a.repeatMs,
+								next: now + a.repeatMs,
 								period: a.repeatMs,
 								transition,
-								end: this.now() + 10000,
+								end: now + 10000,
 							});
 					}
 				}

@@ -57,6 +57,8 @@ function start(h: House, stage = false, offset = 0) {
 						on: { group: "pair", power: true },
 						off: { group: "pair", power: false },
 						down_press: { light: "lamp", step: -10 },
+						down_hold: { group: "pair", step: -2, repeatMs: 300 },
+						down_hold_release: { group: "pair", stop: true },
 						hold: { light: "lamp", step: -5, repeatMs: 250 },
 						release: { light: "lamp", stop: true },
 						scene: { room: "a", sleep: "toggle" },
@@ -397,6 +399,28 @@ test("restart ignores retained switch state and presses", () => {
 	});
 	expect(h.attempts).toHaveLength(0);
 });
+for (const release of [true, false]) {
+	test(`repeated hold keeps cadence with ${release ? "explicit" : "lost"} release`, () => {
+		const h = new House();
+		h.light("lamp");
+		h.group("pair", "lamp");
+		const { c } = start(h);
+		h.run(1000);
+		const base = c.states.get("lamp")?.confirmed?.brightnessPct ?? 0;
+		const level = () => c.states.get("lamp")?.overrides.brightnessPct?.value;
+		for (let elapsed = 0; elapsed <= 1000; elapsed += 250) {
+			h.run(1000 + elapsed);
+			c.action("button", "down_hold");
+			expect(level()).toBe(base - 2 * (1 + Math.floor(elapsed / 300)));
+		}
+		if (release) c.action("button", "down_hold_release");
+		h.run(2600);
+		expect(c.holds.has("lamp")).toBe(false);
+		expect(level()).toBe(base - (release ? 8 : 12));
+		c.action("button", "down_press");
+		expect(level()).toBe(release ? base - 18 : 1);
+	});
+}
 test("hold repeats until release", () => {
 	const h = new House();
 	const b = h.light("lamp");
