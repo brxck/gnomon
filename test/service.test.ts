@@ -127,6 +127,72 @@ test("fade cannot resurrect a light", () => {
 		.run(3000, () => safe(c, h, h.clock.now >= 1960));
 	expect(h.bulbs.get("lamp")?.value.on).toBeFalse();
 });
+for (const cycle of [true, false]) {
+	test(`group ON restores both axes ${cycle ? "after OFF" : "while lit"}`, () => {
+		const h = new House();
+		const ids = ["lamp", "second", "third"];
+		for (const id of ids) {
+			const bulb = h.light(id, { ...color, jitter: 0 });
+			const send = bulb.send.bind(bulb);
+			bulb.send = (cmd) => {
+				if (cmd.power) {
+					if (!bulb.value.on) {
+						// Hue reports its remembered level before applying ON values.
+						bulb.value.on = true;
+						bulb.publish();
+					} else if (!cmd.brightnessPct && !cmd.kelvin) return;
+				}
+				send(cmd);
+			};
+		}
+		h.group("pair", ...ids);
+		const { c } = start(h);
+		h.run(2000);
+		c.action("button", "dim");
+		h.run(2300);
+		c.action("button", "stop");
+		h.run(34000);
+		for (const bulb of h.bulbs.values()) {
+			bulb.value.kelvin = 4000;
+			bulb.publish();
+		}
+		h.run(35000);
+		for (const state of c.states.values()) {
+			expect(state.overrides.brightnessPct?.source).toBe("remote");
+			expect(state.overrides.kelvin?.source).toBe("report");
+		}
+		if (cycle) c.action("button", "off");
+		h.run(35900);
+		if (cycle)
+			for (const state of c.states.values())
+				expect(state.overrides).toEqual({});
+		c.action("button", "on");
+		h.run(37000);
+		c.action("button", "on");
+		h.run(39000);
+		for (const [id, bulb] of h.bulbs) {
+			const state = c.states.get(id);
+			if (!state) throw Error(id);
+			expect(state.overrides).toEqual({});
+			for (const axis of axes)
+				expect(
+					close(state.caps, axis, bulb.value[axis], state.desired[axis]),
+				).toBeTrue();
+		}
+		expect(h.attempts.find((a) => a.set.state === "ON")).toMatchObject({
+			name: "pair",
+			set: { brightness: expect.any(Number), color_temp: expect.any(Number) },
+		});
+		h.run(70000);
+		for (const bulb of h.bulbs.values()) {
+			bulb.value.brightnessPct = 65;
+			bulb.publish();
+		}
+		h.run(71000);
+		for (const state of c.states.values())
+			expect(state.overrides.brightnessPct?.source).toBe("report");
+	});
+}
 test("mixed group toggles off together and back onto the curve", () => {
 	const h = new House();
 	h.light("lamp", {}, false);

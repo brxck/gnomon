@@ -379,12 +379,17 @@ export class Controller {
 		this.states.set(id, state);
 		let command = commands[0];
 		if (event.type !== "sent") {
-			if (
-				!command?.user &&
-				(this.switches.get("pause") || !this.switches.get(`adapt_${l.room}`))
-			) {
+			const paused =
+				this.switches.get("pause") || !this.switches.get(`adapt_${l.room}`);
+			if (!command?.user && paused) {
 				command = undefined;
 				reasons.push("paused");
+			} else if (!paused && event.type === "remote" && command?.power) {
+				// An already-lit bulb may never report a bare ON. Send and claim
+				// the reset targets together, before any remembered levels arrive.
+				command = { ...command, brightnessPct: state.desired.brightnessPct };
+				if (state.caps.ctVia === "xy" || state.caps.colourModes.includes("ct"))
+					command.kelvin = state.desired.kelvin;
 			}
 			this.queues.get(l.coordinator)?.update(id, command);
 		}
