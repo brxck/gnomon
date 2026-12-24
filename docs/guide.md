@@ -150,7 +150,10 @@ returns each light to its curve.
 A positive step brightens and a negative step dims by percentage points.
 Group steps start from each lit member's own level and skip lights that
 are off. Use `repeatMs` (at least 200 ms) to repeat until a matching
-`stop` action or the ten-second timeout.
+`stop` action. A single hold signal times out after ten seconds. If the
+remote sends more hold signals in the same direction, they keep the
+original step schedule and reset the timeout to twice `repeatMs` (up to
+ten seconds) from the latest signal.
 
 Each button takes one action or a nonempty array. Gnomon processes actions
 in order without waiting for device reports. For example, if the group
