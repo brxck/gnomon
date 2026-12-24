@@ -10,6 +10,8 @@ import {
 	config,
 	fade,
 	fadeKey,
+	followers,
+	schedules,
 } from "./config";
 
 const id = z.string().min(1);
@@ -19,6 +21,8 @@ export const profileName = z
 	.max(40, "Use at most 40 characters")
 	.regex(/^[a-z0-9][a-z0-9-]*$/, "Use lower case letters, numbers and dashes");
 export const overlay = z.strictObject({
+	followers: followers.optional(),
+	schedules: schedules.optional(),
 	remoteFades: z.partialRecord(fadeKey, fade).optional(),
 	// Changed fields by profile name, and whole profiles made in the UI.
 	profiles: z.record(id, z.record(z.string(), z.unknown())).optional(),
@@ -73,6 +77,8 @@ export const defaults = (): Profile => profile.parse({});
 // leaves to schema defaults stay out unless the overlay sets them.
 export function merge(file: Raw, o: Overlay): Raw {
 	const out = structuredClone(file);
+	if (o.followers) out["followers"] = o.followers;
+	if (o.schedules) out["schedules"] = o.schedules;
 	const profiles = { ...record(out["profiles"]) };
 	const rooms = copies(out["rooms"]);
 	for (const name of o.deleted ?? []) delete profiles[name];
@@ -226,6 +232,8 @@ const without = <T>(map: Record<string, T> | undefined, key: string) => {
 // Drop empty parts, so an overlay with nothing in it is {}.
 function tidy(o: Overlay): Overlay {
 	const out: Overlay = {};
+	if (o.followers) out.followers = o.followers;
+	if (o.schedules) out.schedules = o.schedules;
 	if (o.remoteFades && Object.keys(o.remoteFades).length)
 		out.remoteFades = o.remoteFades;
 	if (o.profiles && Object.keys(o.profiles).length) out.profiles = o.profiles;
@@ -398,6 +406,15 @@ export function reset(
 ): Overlay {
 	const [kind, a, ...rest] = key;
 	if (kind === undefined) return {};
+	if (
+		(kind === "followers" || kind === "schedules") &&
+		key.length === 1 &&
+		o[kind]
+	) {
+		const next = { ...o };
+		delete next[kind];
+		return next;
+	}
 	const missing = () => notFound(key.join("."), "change");
 	const plain = resetPlain(o, key);
 	if (plain) return plain;
@@ -508,6 +525,7 @@ export type Change =
 			was: string | null;
 	  }
 	| { key: string[]; kind: "holdTtlMs"; value: number; was: number }
+	| { key: string[]; kind: "followers" | "schedules"; count: number }
 	| {
 			key: string[];
 			kind: "fade";
@@ -525,6 +543,8 @@ export type Change =
 	  };
 export function changes(base: Base, o: Overlay): Change[] {
 	const out: Change[] = [];
+	for (const kind of ["followers", "schedules"] as const)
+		if (o[kind]) out.push({ key: [kind], kind, count: o[kind].length });
 	for (const [from, to] of Object.entries(o.renamed ?? {}))
 		out.push({ key: ["renamed", from], kind: "renamed", from, to });
 	for (const name of o.deleted ?? [])

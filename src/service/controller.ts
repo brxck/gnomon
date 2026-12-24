@@ -6,6 +6,7 @@ import { kelvinToXy, xyToKelvin } from "../core/xy";
 import { clamp, type Sun, target, type Values } from "../curve";
 import { History } from "./history";
 import { logger } from "./logger";
+import { Power } from "./power";
 import { schedule } from "./schedule";
 
 const root = "zigbee2mqtt/";
@@ -57,6 +58,65 @@ function encode(c: Command, caps?: Caps) {
 }
 export type Mode = "following" | "paused" | "sleep";
 export class Controller {
+	private power: Power;
+	private minute: number;
+	private profileOf(id: string, c: Config) {
+		const source = c.followers.find((f) => f.device === id);
+		const leader = source ? c.groups[source.group]?.lights[0] : undefined;
+		return c.rooms[c.lights[leader ?? id]?.room ?? ""]?.profile;
+	}
+	private makePower() {
+		return new Power(this.config, this.now, (id, { on, reason, at }) => {
+			const s = this.states.get(id);
+			const command: Command = { power: on, transition: 0, user: true };
+			if (s) {
+				this.pass(id, { type: "remote", power: on, set: {} }, [reason]);
+				this.queues.get(this.config.lights[id]?.coordinator ?? "")?.update(id);
+				const values = this.states.get(id)?.desired;
+				if (on && values) {
+					command.brightnessPct = values.brightnessPct;
+					if (s.caps.ctVia === "xy" || s.caps.colourModes.includes("ct"))
+						command.kelvin = values.kelvin;
+				}
+				this.pass(id, { type: "sent", command }, [reason]);
+			} else {
+				const entry = {
+					at,
+					id,
+					event: "sent",
+					command,
+					reasons: [reason],
+					target: { brightnessPct: 0, kelvin: 0 },
+					sleep: false,
+					overrides: [],
+				};
+				this.log.push(entry);
+				if (this.log.length > 512) this.log.shift();
+				this.output(entry);
+			}
+			this.publish(
+				`${root + id}/set`,
+				s ? encode(command, s.caps) : { state: on ? "ON" : "OFF" },
+			);
+		});
+	}
+	private projected = new Map<string, boolean>();
+	private observe(ids: string[], power?: boolean) {
+		if (!this.config.followers.length && !this.config.schedules.length) return;
+		for (const id of ids) {
+			if (power === undefined) this.projected.delete(id);
+			else this.projected.set(id, power);
+		}
+		for (const [name, g] of Object.entries(this.config.groups)) {
+			if (!g.lights.some((l) => ids.includes(l))) continue;
+			const values = g.lights.map(
+				(l) => this.projected.get(l) ?? this.states.get(l)?.confirmed?.on,
+			);
+			if (values.some(Boolean) || values.every((v) => v === false))
+				this.power.group(name, values.some(Boolean));
+		}
+		this.power.schedule(this.minute, this.sun);
+	}
 	addresses = new Map<string, string>();
 	onAddress?: (id: string, address: string) => void;
 	private live = new Map<string, number>();
@@ -121,6 +181,9 @@ export class Controller {
 	// Recent button actions per Zigbee2MQTT device, newest first, so the
 	// Settings page can pair a button by its press.
 	seen = new Map<string, { action: string; at: number }[]>();
+	// Every Zigbee2MQTT device but the coordinator, by name, so the Settings
+	// page can offer them to followers and schedules.
+	known: string[] = [];
 	constructor(
 		public config: Config,
 		readonly publish: Publish,
@@ -130,6 +193,8 @@ export class Controller {
 		readonly output: (entry: unknown) => void = logger.log,
 		slot = 100,
 	) {
+		this.minute = minute;
+		this.power = this.makePower();
 		for (const room of Object.keys(config.rooms)) {
 			if (config.rooms[room]?.wake) this.wakes.set(room, { changes: {} });
 			this.switches.set(`sleep_${room}`, false);
@@ -138,7 +203,7 @@ export class Controller {
 		this.syncModes();
 		this.history = new History(History.midnight(now(), minute));
 		for (const [id, l] of Object.entries(config.lights)) {
-			const profile = config.profiles[config.rooms[l.room]?.profile ?? ""];
+			const profile = config.profiles[this.profileOf(id, config) ?? ""];
 			if (!profile) throw Error("Unknown profile");
 			this.states.set(
 				id,
@@ -356,6 +421,8 @@ export class Controller {
 			state.caps.colourModes.some((m) => m !== "brightness"),
 		);
 		this.output(entry);
+		if (event.type === "report" && state.confirmed !== s.confirmed)
+			this.observe([id]);
 	}
 	// Whether a light may send white this way.
 	canVia(id: string, via: CtVia) {
@@ -381,11 +448,11 @@ export class Controller {
 	reconfigure(next: Config) {
 		const prev = this.config;
 		this.config = next;
-		for (const [id, l] of Object.entries(next.lights)) {
-			const name = next.rooms[l.room]?.profile ?? "";
+		for (const id of Object.keys(next.lights)) {
+			const name = this.profileOf(id, next) ?? "";
 			const profile = next.profiles[name];
 			if (!profile || !this.states.has(id)) continue;
-			const was = prev.rooms[l.room]?.profile;
+			const was = this.profileOf(id, prev);
 			const renamed =
 				was !== undefined &&
 				!Object.hasOwn(next.profiles, was) &&
@@ -405,6 +472,13 @@ export class Controller {
 				true,
 			);
 		}
+		if (
+			JSON.stringify([prev.followers, prev.schedules]) !==
+			JSON.stringify([next.followers, next.schedules])
+		) {
+			this.power.reconfigure(next);
+			this.observe([...this.states.keys()]);
+		}
 	}
 	private noteAction(device: string, action: string) {
 		const list = (this.seen.get(device) ?? []).filter(
@@ -416,6 +490,7 @@ export class Controller {
 		if (this.seen.size > 64 && oldest !== undefined) this.seen.delete(oldest);
 	}
 	tick(minute: number, sun = this.sun) {
+		this.minute = minute;
 		this.sun = sun;
 		this.checkWakes();
 		this.history.clock(this.now(), minute);
@@ -427,6 +502,7 @@ export class Controller {
 				true,
 			);
 		}
+		this.power.schedule(minute, sun);
 	}
 	// A room's mode over its switches, or the house's without a room.
 	modeOf(room?: string): Mode {
@@ -532,7 +608,9 @@ export class Controller {
 					a.power === "toggle"
 						? !lights.some((id) => this.states.get(id)?.confirmed?.on)
 						: a.power;
+				this.observe(lights, power);
 				for (const id of lights) {
+					this.power.manual(id);
 					this.holds.delete(id);
 					this.pass(id, {
 						type: "remote",
@@ -598,6 +676,12 @@ export class Controller {
 				this.setWake(id.slice(5), { at: parsed.data });
 		}
 	}
+	private availability(id: string, status: unknown) {
+		if (status !== "online" && status !== "offline") return;
+		this.pass(id, { type: "availability", available: status === "online" });
+		this.power.availability(id, status === "online");
+		if (status === "online") this.power.schedule(this.minute, this.sun);
+	}
 	receive(topic: string, value: unknown, retained = false) {
 		const [prefix, id, op, extra] = topic.split("/");
 		if (!id || extra !== undefined) return;
@@ -618,6 +702,11 @@ export class Controller {
 				value
 					.filter((d) => d?.ieee_address)
 					.map((d) => [d.ieee_address, d.friendly_name]),
+			);
+			this.known = value.flatMap((d) =>
+				typeof d?.friendly_name === "string" && d.type !== "Coordinator"
+					? [d.friendly_name]
+					: [],
 			);
 			this.learnModels(value);
 			this.reconcile();
@@ -645,14 +734,13 @@ export class Controller {
 			unknown
 		>;
 		if (op === "availability") {
-			const status = p["state"] ?? value;
-			if (status === "online" || status === "offline")
-				this.pass(id, { type: "availability", available: status === "online" });
+			this.availability(id, p["state"] ?? value);
 		} else if (op === "set" && !retained) {
 			const group = Object.values(this.config.groups).find(
 				(g) => g.topic === id,
 			);
 			for (const member of this.members.get(id) ?? group?.lights ?? [id]) {
+				this.power.manual(member);
 				this.pass(member, {
 					type: "external",
 					power:
@@ -700,6 +788,7 @@ export class Controller {
 				)
 					return;
 				if (!retained && this.states.get(id)?.available) this.live.set(id, at);
+				this.power.report(id, p["state"] === "ON");
 				this.pass(id, {
 					type: "report",
 					at: this.now(),
@@ -715,6 +804,7 @@ export class Controller {
 		}
 	}
 	flush() {
+		this.power.flush();
 		const now = this.now();
 		for (const [id, h] of this.holds) {
 			if (now >= h.end) this.holds.delete(id);

@@ -14,11 +14,12 @@
 //
 // A refused edit answers 400, 404 or 409 with {errors: [{path, message}]}.
 import { z } from "zod";
-import { binding, fade, fadeKey } from "../core/config";
+import { binding, fade, fadeKey, followers, schedules } from "../core/config";
 import {
 	createProfile,
 	deleteProfile,
 	deleteRemote,
+	equal,
 	issuesOf,
 	putProfile,
 	putRemote,
@@ -53,7 +54,7 @@ export function configApi(
 	c: Controller,
 	dispatch: (input: Input) => void,
 ) {
-	const view = () => Response.json(settings.view(c.seen));
+	const view = () => Response.json(settings.view(c.seen, c.known));
 	// Edit, apply the merged config live, and answer with the new view.
 	function edit(change: Parameters<Settings["edit"]>[0]) {
 		const next = settings.edit(change);
@@ -66,6 +67,28 @@ export function configApi(
 		string,
 		(names: string[], body: unknown) => Response,
 	][] = [
+		[
+			"PUT",
+			"followers",
+			(_, body) =>
+				edit((base, o) => {
+					const rules = parse(followers, body, ["followers"]);
+					if (equal(rules, base.config.followers)) delete o.followers;
+					else o.followers = rules;
+					return o;
+				}),
+		],
+		[
+			"PUT",
+			"schedules",
+			(_, body) =>
+				edit((base, o) => {
+					const rules = parse(schedules, body, ["schedules"]);
+					if (equal(rules, base.config.schedules)) delete o.schedules;
+					else o.schedules = rules;
+					return o;
+				}),
+		],
 		[
 			"POST",
 			"profiles",

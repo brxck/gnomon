@@ -200,6 +200,11 @@ export class House {
 		bulb.publish();
 		return bulb;
 	}
+	// A device that only switches, such as a smart plug: listed, no state.
+	plug(name: string) {
+		this.devices.push(name);
+		this.inventory();
+	}
 	group(name: string, ...members: string[]) {
 		this.groups.set(name, members);
 		this.inventory();

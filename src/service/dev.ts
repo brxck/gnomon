@@ -69,7 +69,21 @@ const edits = new Settings(
 			},
 		},
 		lights: configured,
-		groups: {},
+		groups: {
+			living_room: {
+				topic: "Lounge",
+				lights: ["Floor lamp", "Ceiling light", "Reading lamp"],
+			},
+			kitchen: {
+				topic: "Kitchen",
+				lights: ["Kitchen ceiling", "Counter strip"],
+			},
+		},
+		followers: [
+			{ device: "Reading plug", group: "living_room" },
+			{ device: "Fan plug", group: "kitchen", offDelayMs: 120000 },
+		],
+		schedules: [{ devices: ["Seedling plug"], on: "04:00", off: "sunset-30m" }],
 		remotes: {
 			living_room_remote: {
 				brightness_up_click: {
@@ -100,6 +114,10 @@ const now = () => Date.now() + shift;
 const house = new House(7);
 house.clock.now = now();
 for (const [id, , model, on] of lights) house.light(id, model, on);
+house.group("Lounge", "Floor lamp", "Ceiling light", "Reading lamp");
+house.group("Kitchen", "Kitchen ceiling", "Counter strip");
+for (const p of ["Reading plug", "Seedling plug", "Fan plug", "Desk plug"])
+	house.plug(p);
 
 const start = now();
 const header: Header = {

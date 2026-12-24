@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { profile, range, values } from "../curve";
-import { wake } from "./wake";
+import { days, wake } from "./wake";
 
 export const offsetK = z.number().min(-1700).max(7300);
 const id = z.string().min(1);
@@ -67,6 +67,31 @@ const action = z.union([
 export type Action = z.infer<typeof action>;
 export const binding = z.union([action, z.array(action).nonempty()]);
 export type Binding = z.infer<typeof binding>;
+const device = id.regex(/^[^/+#\0]+$/, "Use a single MQTT device name");
+const edge = id.regex(
+	/^(?:(?:[01]\d|2[0-3]):[0-5]\d|sun(?:rise|set)(?:[+-](?:\d{1,3}|1[0-3]\d\d|14[0-3]\d)m)?)$/,
+	"Use HH:MM, sunrise or sunset with optional ±minutes (sunset-30m)",
+);
+export const followers = z.array(
+	z.strictObject({
+		device,
+		group: id,
+		onDelayMs: fade.default(0),
+		offDelayMs: fade.default(0),
+		mode: z.enum(["both", "onOnly", "offOnly"]).default("both"),
+	}),
+);
+export const schedules = z.array(
+	z
+		.strictObject({
+			devices: z.array(device).nonempty(),
+			on: edge,
+			off: edge,
+			days: days.default([1, 2, 3, 4, 5, 6, 7]),
+			offWhile: z.strictObject({ group: id }).optional(),
+		})
+		.refine((s) => s.on !== s.off, "Choose different on and off times"),
+);
 export const config = z
 	.strictObject({
 		holdTtlMs: z.number().positive().default(43200000),
@@ -95,10 +120,52 @@ export const config = z
 		groups: map(z.object({ topic: id, lights: z.array(id).nonempty() })),
 		remotes: map(map(binding)),
 		remoteFades: remoteFades.prefault({}),
+		followers: followers.default([]),
+		schedules: schedules.default([]),
 	})
 	// Each reference must name something that exists. The issue's path is
 	// the field that names it, so an editor can show it in place.
 	.superRefine((c, ctx) => {
+		const used = new Set(Object.values(c.groups).map((g) => g.topic));
+		function claim(name: string, path: (string | number)[]) {
+			if (used.has(name))
+				ctx.addIssue({
+					code: "custom",
+					path,
+					message: "Device already automated or used as a group topic",
+				});
+			used.add(name);
+		}
+		function source(
+			group: string,
+			targets: string[],
+			path: (string | number)[],
+		) {
+			if (!Object.hasOwn(c.groups, group))
+				ctx.addIssue({ code: "custom", path, message: "Unknown group" });
+			else if (c.groups[group]?.lights.some((l) => targets.includes(l)))
+				ctx.addIssue({
+					code: "custom",
+					path,
+					message: "Device belongs to its own source group",
+				});
+		}
+		c.followers.forEach((f, i) => {
+			claim(f.device, ["followers", i, "device"]);
+			source(f.group, [f.device], ["followers", i, "group"]);
+		});
+		c.schedules.forEach((s, i) => {
+			s.devices.forEach((d, j) => {
+				claim(d, ["schedules", i, "devices", j]);
+			});
+			if (s.offWhile)
+				source(s.offWhile.group, s.devices, [
+					"schedules",
+					i,
+					"offWhile",
+					"group",
+				]);
+		});
 		const check = (ok: boolean, path: (string | number)[]) => {
 			if (!ok)
 				ctx.addIssue({ code: "custom", message: "Unknown binding", path });

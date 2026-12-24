@@ -25,6 +25,7 @@ import {
 	putButton,
 	removeButton,
 	resetChange,
+	saveRules,
 	setFade,
 	setHoldTtl,
 } from "./config";
@@ -83,6 +84,8 @@ export function SettingsPage({ store }: { store: Store }) {
 					{view.fallback ? <Fallback view={view} /> : null}
 					<HoldCard store={store} view={view} />
 					<RemotesCard store={store} view={view} />
+					<RulesCard store={store} view={view} kind="followers" />
+					<RulesCard store={store} view={view} kind="schedules" />
 					<SavedCard view={view} />
 					<ConfigOnly view={view} />
 				</main>
@@ -96,6 +99,14 @@ export function SettingsPage({ store }: { store: Store }) {
 					key={`${buttonSheet.value.remote}/${buttonSheet.value.button}`}
 					view={view}
 					sheet={buttonSheet.value}
+				/>
+			) : null}
+			{view && ruleSheet.value ? (
+				<RuleEditor
+					key={`${ruleSheet.value.kind}/${ruleSheet.value.index}`}
+					store={store}
+					view={view}
+					sheet={ruleSheet.value}
 				/>
 			) : null}
 			{view && resetOpen.value ? <ResetSheet view={view} /> : null}
@@ -526,6 +537,8 @@ function Step(p: {
 	min: number;
 	max: number;
 	step: number;
+	// The value a press goes to, where steps aren't even.
+	next?: (v: number, d: 1 | -1) => number;
 	onChange: (v: number) => void;
 }) {
 	const v = p.value;
@@ -533,7 +546,10 @@ function Step(p: {
 		p.onChange(
 			v === null
 				? (p.start ?? p.min)
-				: Math.max(p.min, Math.min(p.max, v + d * p.step)),
+				: Math.max(
+						p.min,
+						Math.min(p.max, p.next ? p.next(v, d) : v + d * p.step),
+					),
 		);
 	return (
 		<div class="mrow prow">
@@ -565,6 +581,519 @@ function Step(p: {
 				</button>
 			</span>
 		</div>
+	);
+}
+type Follower = ConfigView["followers"][number];
+type Schedule = ConfigView["schedules"][number];
+const MODES: [Follower["mode"], string][] = [
+	["both", "On and off"],
+	["onOnly", "On only"],
+	["offOnly", "Off only"],
+];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MAX_DELAY = 6 * HOUR;
+const seconds = (ms: number) => `${ms / 1000} s`;
+// Finer steps for short delays: 1 s to 10 s, 5 s to a minute, then 30 s
+// to ten minutes and whole minutes after.
+function delayStep(v: number, d: 1 | -1) {
+	const at = d > 0 ? v : v - 1;
+	const s =
+		at < 10_000 ? 1000 : at < 60_000 ? 5000 : at < 600_000 ? 30_000 : 60_000;
+	return d > 0 ? Math.floor(v / s) * s + s : Math.ceil(v / s) * s - s;
+}
+function toggled<T>(list: T[], v: T) {
+	return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+}
+function daysText(days: number[]) {
+	const on = DAYS.filter((_, i) => days.includes(i + 1));
+	if (on.length === 7) return "Every day";
+	const text = on.join(" ");
+	return text === "Mon Tue Wed Thu Fri"
+		? "Weekdays"
+		: text === "Sat Sun"
+			? "Weekends"
+			: text;
+}
+// A schedule's edge: a clock time, or sunrise or sunset with minutes off.
+type Edge = { at: string } | { sun: "sunrise" | "sunset"; minutes: number };
+function edgeOf(s: string): Edge {
+	const m = /^(sunrise|sunset)(?:([+-])(\d+)m)?$/.exec(s);
+	if (!m) return { at: s };
+	return {
+		sun: m[1] === "sunrise" ? "sunrise" : "sunset",
+		minutes: (m[2] === "-" ? -1 : 1) * Number(m[3] ?? 0),
+	};
+}
+function edgeString(e: Edge) {
+	if ("at" in e) return e.at;
+	if (!e.minutes) return e.sun;
+	return `${e.sun}${e.minutes < 0 ? "-" : "+"}${Math.abs(e.minutes)}m`;
+}
+const edgeText = (s: string) => s.replace("-", "−");
+function followerLine(f: Follower) {
+	const parts = [MODES.find(([m]) => m === f.mode)?.[1] ?? f.mode];
+	if (f.mode !== "offOnly" && f.onDelayMs)
+		parts.push(`on after ${seconds(f.onDelayMs)}`);
+	if (f.mode !== "onOnly" && f.offDelayMs)
+		parts.push(`off after ${seconds(f.offDelayMs)}`);
+	return parts.join(" · ");
+}
+function scheduleLine(s: Schedule) {
+	return `${daysText(s.days)}${s.offWhile ? ` · off while ${s.offWhile.group} is on` : ""}`;
+}
+
+type RuleSheet = { kind: "followers" | "schedules"; index: number };
+const ruleSheet = signal<RuleSheet | null>(null);
+
+function RulesCard(p: {
+	store: Store;
+	view: ConfigView;
+	kind: "followers" | "schedules";
+}) {
+	const { view, kind } = p;
+	const follow = kind === "followers";
+	const rows = follow
+		? view.followers.map((f) => ({
+				icon: "power",
+				text: `${f.device} follows ${f.group}`,
+				more: followerLine(f),
+			}))
+		: view.schedules.map((s) => ({
+				icon: "waiting",
+				text: `${s.devices.join(", ")} · ${edgeText(s.on)} to ${edgeText(s.off)}`,
+				more: scheduleLine(s),
+			}));
+	const noun = follow ? "follower" : "schedule";
+	const id = follow ? "fol-h" : "sch-h";
+	return (
+		<section class="card rules" aria-labelledby={id}>
+			<div class="card-head">
+				<h2 id={id}>{follow ? "Followers" : "Schedules"}</h2>
+				<span class="faint">
+					{rows.length} {noun}
+					{rows.length === 1 ? "" : "s"}
+				</span>
+			</div>
+			{rows.length ? (
+				<ul class="btns">
+					{rows.map((row, index) => (
+						<li key={row.text}>
+							<button
+								type="button"
+								class="brow"
+								aria-haspopup="dialog"
+								onClick={() => {
+									ruleSheet.value = { kind, index };
+								}}
+							>
+								<span class="act">
+									<Icon k={row.icon} />
+									<span>
+										<b>{row.text}</b>
+										<small>{row.more}</small>
+									</span>
+								</span>
+								<Icon k="chev" />
+							</button>
+						</li>
+					))}
+				</ul>
+			) : null}
+			<div class="add-row">
+				{follow && !view.house.groups.length ? (
+					<p class="faint">Followers need a group in config.json</p>
+				) : (
+					<button
+						type="button"
+						class="btn"
+						disabled={p.store.offline.value}
+						onClick={() => {
+							ruleSheet.value = { kind, index: rows.length };
+						}}
+					>
+						<Icon k="plus" />
+						Add a {noun}
+					</button>
+				)}
+			</div>
+		</section>
+	);
+}
+
+// Toggle chips: one choice, or several when multiple is set.
+function Chips(p: {
+	label: string;
+	options: string[];
+	picked: string[];
+	disabled?: (o: string) => boolean;
+	name?: (o: string) => string;
+	cls?: string;
+	onPick: (o: string) => void;
+}) {
+	return (
+		<fieldset class={`jump chips${p.cls ? ` ${p.cls}` : ""}`}>
+			<legend class="sr">{p.label}</legend>
+			{p.options.map((o) => (
+				<button
+					type="button"
+					key={o}
+					aria-pressed={p.picked.includes(o)}
+					disabled={p.disabled?.(o)}
+					onClick={() => p.onPick(o)}
+				>
+					{p.name ? p.name(o) : o}
+				</button>
+			))}
+		</fieldset>
+	);
+}
+function Seg<T extends string>(p: {
+	label: string;
+	options: [T, string][];
+	value: T;
+	onChange: (v: T) => void;
+}) {
+	return (
+		<div class="mrow prow plain">
+			<span class="name">{p.label}</span>
+			<fieldset class="seg" aria-label={p.label}>
+				{p.options.map(([v, text]) => (
+					<button
+						type="button"
+						key={v}
+						aria-pressed={p.value === v}
+						onClick={() => p.onChange(v)}
+					>
+						{text}
+					</button>
+				))}
+			</fieldset>
+		</div>
+	);
+}
+// On or off for a schedule: a time, or sunrise or sunset and an offset.
+function EdgeField(p: {
+	label: string;
+	value: string;
+	onChange: (v: string) => void;
+}) {
+	const e = edgeOf(p.value);
+	const kind = "at" in e ? "time" : e.sun;
+	return (
+		<section class="sec bfields">
+			<h3>{p.label}</h3>
+			<Seg
+				label="At"
+				options={[
+					["time", "Time"],
+					["sunrise", "Sunrise"],
+					["sunset", "Sunset"],
+				]}
+				value={kind}
+				onChange={(k) =>
+					p.onChange(
+						k === "time"
+							? "at" in e
+								? e.at
+								: "07:00"
+							: edgeString({ sun: k, minutes: "at" in e ? 0 : e.minutes }),
+					)
+				}
+			/>
+			{"at" in e ? (
+				<label class="mrow prow plain">
+					<span class="name">Time</span>
+					<input
+						type="time"
+						class="clock"
+						required
+						value={e.at}
+						onInput={(ev) => {
+							const v = ev.currentTarget.value;
+							if (/^\d\d:\d\d$/.test(v)) p.onChange(v);
+						}}
+					/>
+				</label>
+			) : (
+				<Step
+					label="Offset"
+					value={e.minutes}
+					text={`${e.minutes < 0 ? "−" : e.minutes ? "+" : ""}${Math.abs(e.minutes)} min`}
+					min={-1435}
+					max={1435}
+					step={5}
+					onChange={(minutes) => p.onChange(edgeString({ ...e, minutes }))}
+				/>
+			)}
+		</section>
+	);
+}
+type RuleDraft =
+	| { kind: "followers"; rule: Follower }
+	| {
+			kind: "schedules";
+			rule: Omit<Schedule, "devices" | "days"> & {
+				devices: string[];
+				days: number[];
+			};
+	  };
+function draftFor(view: ConfigView, sheet: RuleSheet, used: Set<string>) {
+	if (sheet.kind === "followers")
+		return {
+			kind: "followers",
+			rule: view.followers[sheet.index] ?? {
+				device: view.house.devices.find((d) => !used.has(d)) ?? "",
+				group: view.house.groups[0] ?? "",
+				mode: "both",
+				onDelayMs: 0,
+				offDelayMs: 0,
+			},
+		} satisfies RuleDraft;
+	return {
+		kind: "schedules",
+		rule: view.schedules[sheet.index] ?? {
+			devices: [],
+			on: "07:00",
+			off: "sunset",
+			days: [1, 2, 3, 4, 5, 6, 7],
+		},
+	} satisfies RuleDraft;
+}
+const noDevices = <p class="faint">No devices from Zigbee2MQTT yet</p>;
+function FollowerFields(p: {
+	view: ConfigView;
+	used: Set<string>;
+	rule: Follower;
+	onChange: (rule: Follower) => void;
+}) {
+	const f = p.rule;
+	const devices = p.view.house.devices;
+	const set = (patch: Partial<Follower>) => p.onChange({ ...f, ...patch });
+	const delay = (label: string, key: "onDelayMs" | "offDelayMs") => (
+		<Step
+			label={label}
+			value={f[key]}
+			text={seconds(f[key])}
+			min={0}
+			max={MAX_DELAY}
+			step={1000}
+			next={delayStep}
+			onChange={(v) => set({ [key]: v })}
+		/>
+	);
+	return (
+		<>
+			<section class="sec">
+				<h3>Device</h3>
+				{devices.length ? (
+					<Chips
+						label="Device"
+						options={devices}
+						picked={[f.device]}
+						disabled={(d) => p.used.has(d)}
+						onPick={(device) => set({ device })}
+					/>
+				) : (
+					noDevices
+				)}
+			</section>
+			<section class="sec">
+				<h3>Group</h3>
+				<Chips
+					label="Group"
+					options={p.view.house.groups}
+					picked={[f.group]}
+					onPick={(group) => set({ group })}
+				/>
+			</section>
+			<section class="sec bfields">
+				<Seg
+					label="Follows"
+					options={MODES}
+					value={f.mode}
+					onChange={(mode) => set({ mode })}
+				/>
+				{f.mode === "offOnly" ? null : delay("On delay", "onDelayMs")}
+				{f.mode === "onOnly" ? null : delay("Off delay", "offDelayMs")}
+			</section>
+		</>
+	);
+}
+type ScheduleDraft = Extract<RuleDraft, { kind: "schedules" }>["rule"];
+function ScheduleFields(p: {
+	view: ConfigView;
+	used: Set<string>;
+	rule: ScheduleDraft;
+	onChange: (rule: ScheduleDraft) => void;
+}) {
+	const s = p.rule;
+	const { devices, groups } = p.view.house;
+	const set = (patch: Partial<ScheduleDraft>) => p.onChange({ ...s, ...patch });
+	const day = (d: string) => DAYS.indexOf(d) + 1;
+	return (
+		<>
+			<section class="sec">
+				<h3>Devices</h3>
+				{devices.length ? (
+					<Chips
+						label="Devices"
+						options={devices}
+						picked={s.devices}
+						disabled={(d) => p.used.has(d)}
+						onPick={(d) => set({ devices: toggled(s.devices, d) })}
+					/>
+				) : (
+					noDevices
+				)}
+			</section>
+			<EdgeField label="On" value={s.on} onChange={(on) => set({ on })} />
+			<EdgeField label="Off" value={s.off} onChange={(off) => set({ off })} />
+			<section class="sec">
+				<h3>Days</h3>
+				<Chips
+					label="Days"
+					cls="days"
+					options={DAYS}
+					picked={DAYS.filter((d) => s.days.includes(day(d)))}
+					disabled={(d) => s.days.length === 1 && s.days[0] === day(d)}
+					onPick={(d) =>
+						set({ days: toggled(s.days, day(d)).sort((a, b) => a - b) })
+					}
+				/>
+			</section>
+			{groups.length ? (
+				<section class="sec">
+					<h3>Off while a group is on</h3>
+					<Chips
+						label="Off while a group is on"
+						options={["", ...groups]}
+						picked={[s.offWhile?.group ?? ""]}
+						name={(g) => g || "None"}
+						onPick={(g) => {
+							const { offWhile: _, ...rest } = s;
+							p.onChange(g ? { ...rest, offWhile: { group: g } } : rest);
+						}}
+					/>
+				</section>
+			) : null}
+		</>
+	);
+}
+function RuleEditor(p: { store: Store; view: ConfigView; sheet: RuleSheet }) {
+	const { view, sheet } = p;
+	const follow = sheet.kind === "followers";
+	const existing = sheet.index < view[sheet.kind].length;
+	// Devices other rules already switch.
+	const used = new Set([
+		...view.followers
+			.filter((_, i) => !(follow && i === sheet.index))
+			.map((f) => f.device),
+		...view.schedules
+			.filter((_, i) => follow || i !== sheet.index)
+			.flatMap((s) => s.devices),
+	]);
+	const [first] = useState<RuleDraft>(() => draftFor(view, sheet, used));
+	const [draft, setDraft] = useState<RuleDraft>(first);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const close = () => {
+		ruleSheet.value = null;
+	};
+	async function run(next: unknown[]) {
+		setBusy(true);
+		try {
+			await saveRules(sheet.kind, next);
+			close();
+		} catch (e) {
+			setError(failed(e));
+		} finally {
+			setBusy(false);
+		}
+	}
+	function write(rule?: RuleDraft["rule"]) {
+		const next: unknown[] = [...view[sheet.kind]];
+		next.splice(sheet.index, 1, ...(rule ? [rule] : []));
+		void run(next);
+	}
+	const named = existing
+		? draft.kind === "followers"
+			? draft.rule.device
+			: draft.rule.devices.join(", ")
+		: "";
+	const ready =
+		draft.kind === "followers"
+			? Boolean(draft.rule.device && draft.rule.group)
+			: draft.rule.devices.length > 0;
+	const change = (d: RuleDraft) => {
+		setDraft(d);
+		setError("");
+	};
+	const body =
+		draft.kind === "followers" ? (
+			<FollowerFields
+				view={view}
+				used={used}
+				rule={draft.rule}
+				onChange={(rule) => change({ kind: "followers", rule })}
+			/>
+		) : (
+			<ScheduleFields
+				view={view}
+				used={used}
+				rule={draft.rule}
+				onChange={(rule) => change({ kind: "schedules", rule })}
+			/>
+		);
+	const changed = JSON.stringify(draft.rule) !== JSON.stringify(first.rule);
+	return (
+		<Dialog
+			onClose={close}
+			fallback={() => document.getElementById(follow ? "fol-h" : "sch-h")}
+		>
+			<Head
+				icon={
+					<span class="ico-lg">
+						<Icon k={follow ? "power" : "waiting"} />
+					</span>
+				}
+				title={named || (follow ? "New follower" : "New schedule")}
+				sub={follow ? "Follower" : "Schedule"}
+				onClose={close}
+			/>
+			{body}
+			{error ? (
+				<p class="note warn">
+					<Icon k="late" />
+					<span>{error}</span>
+				</p>
+			) : null}
+			<div class="sheet-actions">
+				{existing ? (
+					<button
+						type="button"
+						class="btn quiet danger-text"
+						disabled={busy || p.store.offline.value}
+						onClick={() => write()}
+					>
+						Remove
+					</button>
+				) : null}
+				<span class="spacer" />
+				<button type="button" class="btn" onClick={close}>
+					Cancel
+				</button>
+				<button
+					type="button"
+					class="btn fill"
+					disabled={
+						busy || p.store.offline.value || !ready || (existing && !changed)
+					}
+					onClick={() => write(draft.rule)}
+				>
+					Save
+				</button>
+			</div>
+		</Dialog>
 	);
 }
 function Pick(p: {

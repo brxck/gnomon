@@ -3,7 +3,43 @@
 Gnomon runs on Bun and controls Zigbee2MQTT lights over MQTT. It adjusts
 colour temperature with the height of the sun and brightness with the
 room’s schedule. A manual change holds just that setting, so changing
-brightness can leave colour on the curve. Automatic updates omit power.
+brightness can leave colour on the curve. Curve updates omit power.
+
+## Followers and schedules
+
+Add either list to config.json or edit it in Settings. Both default to empty.
+Use Zigbee2MQTT friendly names. Plugs need no entry in `lights`. List lights
+there with their capabilities so Gnomon sends brightness and supported white
+values. Give each device one rule and keep it outside its source group.
+
+```json
+{
+  "followers": [
+    {"device": "Reading plug", "group": "lounge", "offDelayMs": 500}
+  ],
+  "schedules": [
+    {"devices": ["Seedling A", "Seedling B"], "on": "04:00", "off": "21:00",
+     "offWhile": {"group": "studio"}},
+    {"devices": ["Window lamp"], "on": "sunset-30m", "off": "sunrise+15m",
+     "days": [5, 6]}
+  ]
+}
+```
+
+A follower switches on with the first group member and off when all are off.
+Remote power commands act immediately. Reports cover other sources including
+wakes. A light uses the first member’s profile with its own calibration.
+`mode` defaults to `both`. Choose `onOnly` or `offOnly` for one direction.
+`onDelayMs` and `offDelayMs` default to zero milliseconds. An opposite edge
+cancels a pending switch. Manual power changes last until the next group edge.
+
+Schedules use local 24-hour HH:MM or sunrise and sunset with an optional
+signed offset of up to 1439 minutes. The on minute is included and the off
+minute excluded. Days select the start of an overnight window, Monday 1
+through Sunday 7, every day by default. Startup and device reconnection
+apply the current window. Manual power changes otherwise last until an edge.
+An `offWhile` group turning on switches the devices off. When all members
+are off again, Gnomon reapplies the current window.
 
 ## Room profiles
 
