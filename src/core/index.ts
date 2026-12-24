@@ -139,6 +139,9 @@ function wakePower(s: State, start?: boolean): Command | undefined {
 	}
 	return undefined;
 }
+function overridesAfter(previous: State, e: Event) {
+	return e.type === "remote" && e.power ? {} : { ...previous.overrides };
+}
 export function reduce(
 	previous: State,
 	e: Event,
@@ -148,7 +151,7 @@ export function reduce(
 	const s: State = {
 		...previous,
 		claims: { ...previous.claims },
-		overrides: { ...previous.overrides },
+		overrides: overridesAfter(previous, e),
 		caps: capsAfter(previous.caps, e),
 	};
 	const c = s.caps;

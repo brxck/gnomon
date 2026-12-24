@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Binding, binding } from "../src/core/config";
+import { type Action, binding } from "../src/core/config";
 import {
 	bindingOf,
 	changeLine,
@@ -11,7 +11,13 @@ import {
 } from "../src/service/ui/buttons";
 
 const first = { room: "den", light: "Den lamp", group: "den_lights" };
-const shapes: Binding[] = [
+const shapes: Action[] = [
+	{ group: "den_lights", power: "toggle" },
+	{ group: "den_lights", step: 10, repeatMs: 300 },
+	{ group: "den_lights", stop: true },
+	{ light: "Den lamp", power: "toggle" },
+	{ light: "Den lamp", power: true },
+	{ light: "Den lamp", power: false },
 	{ room: "den", sleep: "toggle" },
 	{ light: "Den lamp", step: -10, repeatMs: 400 },
 	{ light: "Den lamp", step: 10 },

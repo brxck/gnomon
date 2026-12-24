@@ -62,12 +62,43 @@ Group lists must match the actual Z2M groups.
     "button": {
       "on_press": {"group": "all", "power": true},
       "off_press": {"group": "all", "power": false},
+      "single": {"light": "lamp", "power": "toggle"},
+      "double": {"group": "all", "power": "toggle"},
+      "dim_hold": {"group": "all", "step": -5, "repeatMs": 300},
+      "dim_release": {"group": "all", "stop": true},
       "up_press": {"light": "lamp", "step": 10},
       "down_hold": {"light": "lamp", "step": -5, "repeatMs": 300},
       "down_hold_release": {"light": "lamp", "stop": true},
       "scene": {"room": "zone", "sleep": "toggle"}
     }
   }
+}
+```
+
+### Remote buttons
+
+Use `power: true`, `false` or `"toggle"` with either a light or a group.
+Toggle turns the target off if any targeted light was last reported on.
+Otherwise it turns the target on. Turning on clears manual holds and
+returns each light to its curve.
+
+A positive step brightens and a negative step dims by percentage points.
+Group steps start from each lit member's own level and skip lights that
+are off. Use `repeatMs` (at least 200 ms) to repeat until a matching
+`stop` action or the ten-second timeout.
+
+Each button takes one action or a nonempty array. Gnomon processes actions
+in order without waiting for device reports. For example, if the group
+`pair` contains `lamp_a` and `lamp_b`, this button turns both on and then
+holds their brightness at 100% while colour follows the curve.
+
+```json
+{
+  "full_press": [
+    {"group": "pair", "power": true},
+    {"light": "lamp_a", "set": {"brightnessPct": 100}},
+    {"light": "lamp_b", "set": {"brightnessPct": 100}}
+  ]
 }
 ```
 
@@ -249,8 +280,9 @@ Settings is in the menu behind the mark in the header, under House, at
 - **Remotes** lists each remote's buttons in words, with the Zigbee2MQTT
   `action` under each. Buttons pressed recently that do nothing are listed
   too. A button opens a sheet to choose what it does: nothing, sleep on or
-  off, brighter or dimmer (with repeat while held), stop stepping, a group
-  on or off, or set a light. Add a button waits for a press on that remote
+  off, power or dimming controls for lights and groups, or set a light.
+  Use Add action to append another effect. Select its number to edit it
+  or choose Nothing to omit it. Add a button waits for a press on that remote
   and opens the sheet for it; Add a remote does the same for a device that
   isn't bound yet.
 - **Saved here** lists every change kept in the overlay, with Export config

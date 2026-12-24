@@ -158,6 +158,21 @@ test("demo group binding", () => {
 		lights: ["lamp"],
 		power: true,
 	});
+	const tap = { group: "all", power: "toggle" };
+	for (const bad of [
+		[],
+		{ light: "lamp", power: "on" },
+		{ group: "all", step: 5, repeatMs: 100 },
+		{ light: "lamp", group: "all", power: true },
+		{ group: "missing", power: "toggle" },
+		{ light: "missing", power: "toggle" },
+		[tap, { light: "missing", step: 1 }],
+		[tap, { group: "all", stop: false }],
+	]) {
+		expect(
+			config.safeParse({ ...c, remotes: { wand: { tap: bad } } }).success,
+		).toBeFalse();
+	}
 });
 test("manual action gets the next slot and retries after a busy fade", () => {
 	const s = new Scenario(start());

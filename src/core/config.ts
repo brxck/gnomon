@@ -32,16 +32,19 @@ export const capabilities = z
 	});
 export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
-// What a remote's button does: the five shapes a binding can take.
-export const binding = z.union([
+const power = z.union([z.boolean(), z.literal("toggle")]);
+const step = {
+	step: z.number().min(-100).max(100),
+	repeatMs: z.number().min(200).optional(),
+};
+const action = z.union([
 	z.strictObject({ room: id, sleep: z.literal("toggle") }),
-	z.strictObject({
-		light: id,
-		step: z.number().min(-100).max(100),
-		repeatMs: z.number().min(200).optional(),
-	}),
+	z.strictObject({ light: id, ...step }),
+	z.strictObject({ group: id, ...step }),
+	z.strictObject({ group: id, stop: z.literal(true) }),
 	z.strictObject({ light: id, stop: z.literal(true) }),
-	z.strictObject({ group: id, power: z.boolean() }),
+	z.strictObject({ group: id, power }),
+	z.strictObject({ light: id, power }),
 	z.strictObject({
 		light: id,
 		set: values
@@ -49,6 +52,8 @@ export const binding = z.union([
 			.refine((v) => Object.keys(v).length > 0, "Set a brightness or colour"),
 	}),
 ]);
+export type Action = z.infer<typeof action>;
+export const binding = z.union([action, z.array(action).nonempty()]);
 export type Binding = z.infer<typeof binding>;
 export const config = z
 	.strictObject({
@@ -103,20 +108,32 @@ export const config = z
 				check(Object.hasOwn(c.lights, l), ["groups", k, "lights", i]);
 			});
 		for (const [r, buttons] of Object.entries(c.remotes))
-			for (const [b, a] of Object.entries(buttons)) {
-				const [key, ok] =
-					"room" in a
-						? ["room", Object.hasOwn(c.rooms, a.room)]
-						: "group" in a
-							? ["group", Object.hasOwn(c.groups, a.group)]
-							: ["light", Object.hasOwn(c.lights, a.light)];
-				check(ok, ["remotes", r, b, key]);
+			for (const [b, value] of Object.entries(buttons)) {
+				const actions = Array.isArray(value) ? value : [value];
+				actions.forEach((a, i) => {
+					const [key, ok] =
+						"room" in a
+							? ["room", Object.hasOwn(c.rooms, a.room)]
+							: "group" in a
+								? ["group", Object.hasOwn(c.groups, a.group)]
+								: ["light", Object.hasOwn(c.lights, a.light)];
+					check(ok, [
+						"remotes",
+						r,
+						b,
+						...(Array.isArray(value) ? [i] : []),
+						key,
+					]);
+				});
 			}
 	});
 export type Config = z.infer<typeof config>;
 export function bind(c: Config, remote: string, button: string) {
-	const action = c.remotes[remote]?.[button];
-	if (action && "group" in action)
-		return { ...c.groups[action.group], power: action.power };
-	return action;
+	const value = c.remotes[remote]?.[button];
+	function resolve(a: Action) {
+		if (!("group" in a)) return a;
+		const { group, ...effect } = a;
+		return { ...c.groups[group], ...effect };
+	}
+	return Array.isArray(value) ? value.map(resolve) : value && resolve(value);
 }

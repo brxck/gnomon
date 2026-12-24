@@ -40,7 +40,7 @@ export function privacy() {
 			g.lights = g.lights.map(hash);
 		}
 		for (const actions of Object.values(c.remotes))
-			for (const a of Object.values(actions)) {
+			for (const a of Object.values(actions).flat()) {
 				if ("room" in a) a.room = hash(a.room);
 				if ("light" in a) a.light = hash(a.light);
 				if ("group" in a) a.group = hash(a.group);

@@ -501,29 +501,41 @@ export class Controller {
 		});
 	}
 	action(remote: string, key: string) {
-		const a = this.config.remotes[remote]?.[key];
-		if (!a) return;
-		if ("room" in a)
-			this.toggle(`sleep_${a.room}`, !this.switches.get(`sleep_${a.room}`));
-		else if ("group" in a) {
-			for (const id of this.config.groups[a.group]?.lights ?? []) {
-				this.holds.delete(id);
-				this.pass(id, { type: "remote", power: a.power, set: {}, by: remote });
+		const value = this.config.remotes[remote]?.[key];
+		if (!value) return;
+		for (const a of Array.isArray(value) ? value : [value]) {
+			if ("room" in a) {
+				this.toggle(`sleep_${a.room}`, !this.switches.get(`sleep_${a.room}`));
+				continue;
 			}
-		} else {
-			this.holds.delete(a.light);
-			if ("set" in a)
-				this.pass(a.light, { type: "remote", set: a.set, by: remote });
-			if ("step" in a) {
-				this.step(a.light, a.step, remote);
-				if (a.repeatMs)
-					this.holds.set(a.light, {
-						by: remote,
-						step: a.step,
-						next: this.now() + a.repeatMs,
-						period: a.repeatMs,
-						end: this.now() + 10000,
-					});
+			const lights =
+				"group" in a ? (this.config.groups[a.group]?.lights ?? []) : [a.light];
+			if ("power" in a) {
+				const power =
+					a.power === "toggle"
+						? !lights.some((id) => this.states.get(id)?.confirmed?.on)
+						: a.power;
+				for (const id of lights) {
+					this.holds.delete(id);
+					this.pass(id, { type: "remote", power, set: {}, by: remote });
+				}
+			} else {
+				for (const id of lights) {
+					this.holds.delete(id);
+					if ("set" in a)
+						this.pass(id, { type: "remote", set: a.set, by: remote });
+					if ("step" in a) {
+						this.step(id, a.step, remote);
+						if (a.repeatMs)
+							this.holds.set(id, {
+								by: remote,
+								step: a.step,
+								next: this.now() + a.repeatMs,
+								period: a.repeatMs,
+								end: this.now() + 10000,
+							});
+					}
+				}
 			}
 		}
 	}
