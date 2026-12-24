@@ -181,6 +181,9 @@ export class Controller {
 	// Recent button actions per Zigbee2MQTT device, newest first, so the
 	// Settings page can pair a button by its press.
 	seen = new Map<string, { action: string; at: number }[]>();
+	// Every Zigbee2MQTT device but the coordinator, by name, so the Settings
+	// page can offer them to followers and schedules.
+	known: string[] = [];
 	constructor(
 		public config: Config,
 		readonly publish: Publish,
@@ -699,6 +702,11 @@ export class Controller {
 				value
 					.filter((d) => d?.ieee_address)
 					.map((d) => [d.ieee_address, d.friendly_name]),
+			);
+			this.known = value.flatMap((d) =>
+				typeof d?.friendly_name === "string" && d.type !== "Coordinator"
+					? [d.friendly_name]
+					: [],
 			);
 			this.learnModels(value);
 			this.reconcile();

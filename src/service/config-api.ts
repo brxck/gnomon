@@ -54,7 +54,7 @@ export function configApi(
 	c: Controller,
 	dispatch: (input: Input) => void,
 ) {
-	const view = () => Response.json(settings.view(c.seen));
+	const view = () => Response.json(settings.view(c.seen, c.known));
 	// Edit, apply the merged config live, and answer with the new view.
 	function edit(change: Parameters<Settings["edit"]>[0]) {
 		const next = settings.edit(change);

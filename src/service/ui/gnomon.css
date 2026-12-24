@@ -3080,44 +3080,47 @@ fieldset.jump {
 .settings > * {
 	min-width: 0;
 }
-.rules .mrow {
-	width: 100%;
-	justify-content: space-between;
-	overflow-wrap: anywhere;
+/* Followers and schedules: list rows like the remotes' buttons, edited in
+   a sheet with the app's chips, segments and steppers. */
+.rules .add-row p {
+	margin: 4px 0 0;
 }
-.rules [hidden] {
-	display: none;
-}
-.rules button.mrow {
-	background: transparent;
-	color: inherit;
-	border: none;
-	font: inherit;
-	text-align: left;
-	cursor: pointer;
-}
-.rules label.mrow.plain {
-	grid-template-columns: 42% minmax(0, 1fr);
-}
-.rules .mrow input {
-	width: 100%;
-	font: inherit;
-	background: transparent;
-	color: inherit;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	padding: 8px;
-}
-.rules .add-row {
-	display: flex;
-	gap: 8px;
+.jump.chips {
 	flex-wrap: wrap;
-	justify-content: space-between;
+	overflow: visible;
+	padding: 0;
 }
-.rules .add-row label {
-	display: grid;
-	justify-items: center;
-	gap: 6px;
+.jump.chips button {
+	min-height: 36px;
+	padding: 0 12px;
+	font-size: 14px;
+}
+.jump.chips.days {
+	flex-wrap: nowrap;
+}
+.jump.chips.days button {
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	justify-content: center;
+}
+.jump.chips button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.bfields input.clock {
+	font: inherit;
+	font-size: 14px;
+	font-variant-numeric: tabular-nums;
+	min-height: 36px;
+	padding: 0 10px;
+	border-radius: 8px;
+	border: 1px solid var(--line-strong);
+	background: var(--surface);
+	color: var(--ink);
+}
+.bfields h3 + .mrow {
+	border-top: 0;
 }
 .issues {
 	margin: 6px 0 0;
@@ -3329,7 +3332,7 @@ fieldset.jump {
 @media (min-width: 900px) {
 	.settings {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		grid-template-rows: auto auto auto 1fr;
+		grid-template-rows: repeat(4, auto) 1fr;
 	}
 	.settings > .wide {
 		grid-column: 1 / -1;
@@ -3339,7 +3342,7 @@ fieldset.jump {
 	}
 	.settings > .remotes {
 		grid-column: 2;
-		grid-row: span 4;
+		grid-row: span 5;
 	}
 }
 

@@ -66,6 +66,9 @@ export type ConfigView = {
 		zoned: boolean;
 		lights: string[];
 		groups: string[];
+		// Devices a follower or schedule can switch: Zigbee2MQTT's, and those
+		// already in a rule, less lights, group topics and remotes.
+		devices: string[];
 		recording: boolean;
 		verifiedModels: number;
 	};
@@ -126,9 +129,25 @@ export class Settings {
 			),
 		};
 	}
-	view(seen: Map<string, { action: string; at: number }[]>): ConfigView {
+	view(
+		seen: Map<string, { action: string; at: number }[]>,
+		known: string[] = [],
+	): ConfigView {
 		const o = this.fallback ? {} : this.overlay;
 		const c = this.config;
+		const taken = new Set([
+			...Object.keys(c.lights),
+			...Object.values(c.groups).map((g) => g.topic),
+			...Object.keys(c.remotes),
+			...seen.keys(),
+		]);
+		const devices = [
+			...new Set([
+				...known.filter((d) => !taken.has(d)),
+				...c.followers.map((f) => f.device),
+				...c.schedules.flatMap((s) => s.devices),
+			]),
+		].sort((a, b) => a.localeCompare(b));
 		const base = this.base;
 		const rooms = (name: string) =>
 			Object.entries(c.rooms)
@@ -195,6 +214,7 @@ export class Settings {
 				zoned: c.timezone !== undefined,
 				lights: Object.keys(c.lights),
 				groups: Object.keys(c.groups),
+				devices,
 				recording: c.recording !== undefined,
 				verifiedModels: c.verifiedModels.length,
 			},
