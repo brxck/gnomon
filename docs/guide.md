@@ -57,6 +57,15 @@ Choose a named profile for each room. An empty profile uses these defaults.
   stretches the solar schedule on either side while keeping noon fixed.
   During polar day or night colour follows elevation directly.
   Fixed schedules use a sine arc peaking at 45° halfway between events.
+- Set `day` to `{"mode": "fixed", "sunrise": 420, "sunset": 1140}` for the
+  same day every day, whatever the date or place. `sunrise` and `sunset`
+  are local minutes (07:00 and 19:00 by default) at least an hour apart.
+  Noon falls halfway between them, and the sun climbs symmetrically to
+  `fullDayElevation` there, so colour is coolest at that noon. The
+  `sunrise` and `sunset` windows are ignored. Bedtime, dimming, evening and
+  sleep work as before. `day` defaults to `{"mode": "solar"}`, the real sun.
+  Plug schedules' `sunrise` and `sunset` belong to no room, so they keep
+  the real sun. Wakes use clock times only.
 - Sleep selects `sleep` (2200 K and 5%). Manual holds still take priority.
   Rooms only need a profile. Remove obsolete sleep entity IDs and map
   remote actions to lights, groups or room sleep controls.
@@ -298,7 +307,10 @@ them.
 #### Editing a profile on the Curve page
 
 The Curve page lists the picked profile's settings under the chart, in
-groups: Colour, Evening, Sunrise, Sunset and Sleep. Numbers and times step
+groups: Day, Colour, Evening, Sunrise, Sunset and Sleep. Day switches
+between Real sun and Fixed times; Fixed times shows its own Sunrise and
+Sunset and hides the Sunrise and Sunset groups. The Status page's horizon
+and Sun row then show the fixed day of the house's main profile. Numbers and times step
 with − and +, within the schema's limits; times step by 15 minutes, in
 24-hour time. A dot after a setting's name means it differs from
 config.json, or from the schema defaults for a profile made on the page.

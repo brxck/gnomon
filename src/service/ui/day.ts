@@ -2,6 +2,7 @@
 // served samples, hourly strip bars from a light's history, and what the
 // house scrubber previews. No DOM here, so tests can call them directly.
 import type { Profile } from "../../curve";
+import { fixedSun, position } from "../../curve/solar";
 import type { LightHistory } from "../history";
 import type { Events, Status } from "../status";
 import { hasColour, type Light, type Mode } from "./format";
@@ -43,6 +44,34 @@ export function sunAt(d: Day, minute: number) {
 	if (b - a > 180) b -= 360;
 	if (a - b > 180) b += 360;
 	return { elevation, azimuth: (a + (b - a) * (x - i) + 360) % 360 };
+}
+
+// The day's sun as a profile sees it: today's, or its fixed day sampled
+// like the service samples the real one.
+const fixedDays = new WeakMap<Day, Map<string, Day>>();
+export function sunDay(d: Day, p: Profile | undefined): Day {
+	if (p?.day.mode !== "fixed") return d;
+	const key = `${p.day.sunrise},${p.day.sunset},${p.fullDayElevation}`;
+	const cache = fixedDays.get(d) ?? new Map<string, Day>();
+	fixedDays.set(d, cache);
+	const hit = cache.get(key);
+	if (hit) return hit;
+	const sun = fixedSun(p.day, p.fullDayElevation);
+	const path = Array.from({ length: 1440 / SUN_STEP + 1 }, (_, i) =>
+		position(i * SUN_STEP, sun),
+	);
+	const one = (x: number) => Math.round(x * 10) / 10;
+	const next: Day = {
+		...d,
+		sunrise: sun.sunrise,
+		sunset: sun.sunset,
+		sun: {
+			elevation: path.map((x) => one(x.elevation)),
+			azimuth: path.map((x) => one(x.azimuth)),
+		},
+	};
+	cache.set(key, next);
+	return next;
 }
 
 // Colour temperature as a strip fill on the warm ramp: deep orange when

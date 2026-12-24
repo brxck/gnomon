@@ -25,6 +25,7 @@ import {
 	same,
 	show,
 	stepped,
+	visible,
 } from "./fields";
 import { roomName } from "./format";
 import { Icon, openMenu, Swatch } from "./parts";
@@ -76,6 +77,26 @@ function Row(p: {
 			<Sub {...p} over={over} edited={edited} />
 		</span>
 	);
+	if (f.kind === "choice") {
+		const v = f.get(value);
+		return (
+			<div class={`${cls} prow-choice`}>
+				{name}
+				<fieldset class="seg" aria-label={f.label} disabled={p.disabled}>
+					{f.options.map(([k, text]) => (
+						<button
+							type="button"
+							key={k}
+							aria-pressed={v === k}
+							onClick={() => p.onChange(f.set(value, k))}
+						>
+							{text}
+						</button>
+					))}
+				</fieldset>
+			</div>
+		);
+	}
 	if (f.kind === "bool") {
 		const on = f.get(value);
 		return (
@@ -224,7 +245,7 @@ export function ProfileEditor(p: {
 					<span>{savedNote.value}</span>
 				</p>
 			) : null}
-			{GROUPS.map((g) => (
+			{GROUPS.filter((g) => visible(g, value)).map((g) => (
 				<div class="pgroup" key={g.title}>
 					<div class="sec-head">
 						<h3>{g.title}</h3>
@@ -235,20 +256,22 @@ export function ProfileEditor(p: {
 							{g.note(value, ms)}
 						</span>
 					</div>
-					{g.fields.map((f) => (
-						<Row
-							key={f.key}
-							f={f}
-							value={value}
-							saved={saved}
-							base={base}
-							editing={!!editing}
-							fromConfig={fromConfig}
-							problem={found[f.key]}
-							disabled={disabled}
-							onChange={onChange}
-						/>
-					))}
+					{g.fields
+						.filter((f) => visible(f, value))
+						.map((f) => (
+							<Row
+								key={f.key}
+								f={f}
+								value={value}
+								saved={saved}
+								base={base}
+								editing={!!editing}
+								fromConfig={fromConfig}
+								problem={found[f.key]}
+								disabled={disabled}
+								onChange={onChange}
+							/>
+						))}
 				</div>
 			))}
 			<Foot

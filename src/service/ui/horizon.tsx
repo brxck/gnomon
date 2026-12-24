@@ -12,6 +12,8 @@ export function Horizon(p: {
 	day: Day;
 	minute: number;
 	preview: number | null;
+	// The main profile's fixed day rather than the real sun.
+	fixed?: boolean;
 }) {
 	const { day, minute } = p;
 	const rise = day.sunrise,
@@ -24,7 +26,7 @@ export function Horizon(p: {
 	const sky = polar
 		? "var(--sky-day)"
 		: `linear-gradient(90deg, var(--sky-night) 0%, var(--sky-night) ${pct(rise - 50)}, var(--sky-rise) ${pct(rise)}, var(--sky-day) ${pct((rise + set) / 2)}, var(--sky-set) ${pct(set)}, var(--sky-night) ${pct(set + 50)}, var(--sky-night) 100%)`;
-	const label = `Sun ${Math.round(Math.abs(now))}° ${now > 0 ? "above" : "below"} the horizon. Sunrise ${hhmm(rise)}, sunset ${hhmm(set)}.`;
+	const label = `${p.fixed ? "Fixed day. " : ""}Sun ${Math.round(Math.abs(now))}° ${now > 0 ? "above" : "below"} the horizon. Sunrise ${hhmm(rise)}, sunset ${hhmm(set)}.`;
 	return (
 		<div
 			class={`horizon${now > 0 ? " day" : ""}`}

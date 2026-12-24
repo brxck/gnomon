@@ -1,14 +1,20 @@
 // A profile's settings as editor rows: one entry per control, in groups,
 // with the schema's limits. Pure, so tests can use it.
 import type { Profile, Sun } from "../../curve";
-import { target } from "../../curve/solar";
+import { target, times } from "../../curve/solar";
 import type { Curve } from "./day";
 import { fmtK, type House, hhmm, type Moments, signed, span } from "./format";
 
 // Today's sun as the status stream has it.
 export type DaySun = House["sun"];
 
-type Base = { key: string; label: string; hint?: string };
+type Base = {
+	key: string;
+	label: string;
+	hint?: string;
+	// Whether the editor shows the row for this profile; always if absent.
+	shown?: (p: Profile) => boolean;
+};
 export type NumberField = Base & {
 	kind: "step" | "time";
 	step: number;
@@ -24,12 +30,21 @@ export type BoolField = Base & {
 	get: (p: Profile) => boolean;
 	set: (p: Profile, v: boolean) => Profile;
 };
-export type Field = NumberField | BoolField;
+export type ChoiceField = Base & {
+	kind: "choice";
+	options: [string, string][];
+	get: (p: Profile) => string;
+	set: (p: Profile, v: string) => Profile;
+};
+export type Field = NumberField | BoolField | ChoiceField;
 export type Group = {
 	title: string;
 	note: (p: Profile, m: Moments) => string;
 	fields: Field[];
+	shown?: (p: Profile) => boolean;
 };
+const fixed = (p: Profile) => p.day.mode === "fixed";
+const solar = (p: Profile) => !fixed(p);
 
 const clock = (m: number) => (m === 1440 ? "24:00" : hhmm(m));
 const minutes = (m: number) => (m % 60 ? span(m) : `${m / 60} h`);
@@ -53,7 +68,57 @@ const windows: [Window, string, number, number][] = [
 	["sunrise", "Sunrise", 180, 600],
 	["sunset", "Sunset", 840, 1320],
 ];
+// The schema's shortest fixed day, MIN_FIXED_DAY, kept here so the browser
+// bundle doesn't pull in the schemas.
+const DAY_GAP = 60;
 export const GROUPS: Group[] = [
+	{
+		title: "Day",
+		note: (p, m) =>
+			fixed(p)
+				? "same every day"
+				: `today ${hhmm(m.sunrise)}–${hhmm(m.sunset)}`,
+		fields: [
+			{
+				key: "day.mode",
+				label: "Follows",
+				kind: "choice",
+				options: [
+					["solar", "Real sun"],
+					["fixed", "Fixed times"],
+				],
+				get: (p) => p.day.mode,
+				set: (p, v) => ({
+					...p,
+					day: { ...p.day, mode: v === "fixed" ? "fixed" : "solar" },
+				}),
+			},
+			{
+				key: "day.sunrise",
+				label: "Sunrise",
+				kind: "time",
+				step: 15,
+				min: () => 0,
+				max: (p) => p.day.sunset - DAY_GAP,
+				fmt: clock,
+				shown: fixed,
+				get: (p) => p.day.sunrise,
+				set: (p, v) => ({ ...p, day: { ...p.day, sunrise: v } }),
+			},
+			{
+				key: "day.sunset",
+				label: "Sunset",
+				kind: "time",
+				step: 15,
+				min: (p) => p.day.sunrise + DAY_GAP,
+				max: () => 1440,
+				fmt: clock,
+				shown: fixed,
+				get: (p) => p.day.sunset,
+				set: (p, v) => ({ ...p, day: { ...p.day, sunset: v } }),
+			},
+		],
+	},
 	{
 		title: "Colour",
 		note: (p) => `${fmtK(p.kelvin[0])}–${fmtK(p.kelvin[1])} K`,
@@ -148,6 +213,7 @@ export const GROUPS: Group[] = [
 	...windows.map(
 		([w, title, lo, hi]): Group => ({
 			title,
+			shown: solar,
 			note: (_, m) => `today ${hhmm(w === "sunrise" ? m.sunrise : m.sunset)}`,
 			fields: [
 				{
@@ -214,12 +280,23 @@ export const GROUPS: Group[] = [
 	},
 ];
 export const FIELDS = GROUPS.flatMap((g) => g.fields);
-export const show = (f: Field, p: Profile) =>
-	f.kind === "bool" ? (f.get(p) ? "On" : "Off") : f.fmt(f.get(p));
+export function show(f: Field, p: Profile) {
+	if (f.kind === "bool") return f.get(p) ? "On" : "Off";
+	if (f.kind === "choice") {
+		const v = f.get(p);
+		return f.options.find(([k]) => k === v)?.[1] ?? v;
+	}
+	return f.fmt(f.get(p));
+}
 export const same = (f: Field, a: Profile, b: Profile) => f.get(a) === f.get(b);
 // Copy one field's value from another profile.
-export const copyField = (f: Field, into: Profile, from: Profile): Profile =>
-	f.kind === "bool" ? f.set(into, f.get(from)) : f.set(into, f.get(from));
+export function copyField(f: Field, into: Profile, from: Profile): Profile {
+	if (f.kind === "bool") return f.set(into, f.get(from));
+	if (f.kind === "choice") return f.set(into, f.get(from));
+	return f.set(into, f.get(from));
+}
+// Whether the editor shows a group or a row for this profile.
+export const visible = (x: Group | Field, p: Profile) => x.shown?.(p) ?? true;
 // The fields where two profiles differ.
 export const differing = (a: Profile, b: Profile) =>
 	FIELDS.filter((f) => !same(f, a, b));
@@ -232,6 +309,9 @@ export function stepped(f: NumberField, p: Profile, direction: 1 | -1) {
 // keep every other value in range.
 export function problems(p: Profile): Record<string, string> {
 	const out: Record<string, string> = {};
+	if (p.day.sunset - p.day.sunrise < DAY_GAP)
+		out["day.sunset"] =
+			`Sunset must be at least an hour after sunrise, ${clock(p.day.sunrise)}.`;
 	for (const [w] of windows) {
 		const win = windowOf(p, w);
 		if (win.earliest > win.latest)
@@ -242,13 +322,8 @@ export function problems(p: Profile): Record<string, string> {
 }
 // A profile's moments today, as the service works them out.
 export function momentsOf(p: Profile, sun: DaySun): Moments {
-	const time = (w: Window) => {
-		const win = windowOf(p, w);
-		return Math.max(win.earliest, Math.min(win.latest, sun[w] + win.offset));
-	};
 	return {
-		sunrise: time("sunrise"),
-		sunset: time("sunset"),
+		...times(p, sun),
 		eveningDim: p.bedtime - p.dimMinutes,
 		bedtime: p.bedtime,
 	};

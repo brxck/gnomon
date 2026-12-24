@@ -2864,6 +2864,12 @@ fieldset.jump {
 	content: "";
 	margin-left: 6px;
 }
+.mrow.prow-choice {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+.prow-choice .seg button {
+	justify-content: center;
+}
 .prow .def {
 	display: flex;
 	flex-wrap: wrap;
