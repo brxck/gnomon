@@ -164,6 +164,7 @@ export function TimelinePage({ store }: { store: Store }) {
 	if (!house || !day)
 		return (
 			<main class="tl">
+				<PowerEvents store={store} />
 				<p class="faint">Loading…</p>
 			</main>
 		);
@@ -363,5 +364,33 @@ export function TimelinePage({ store }: { store: Store }) {
 				))}
 			</main>
 		</>
+	);
+}
+function PowerEvents({ store }: { store: Store }) {
+	const events = store.log.value.filter(
+		(e) =>
+			e.event === "sent" &&
+			e.reasons.some(
+				(r) =>
+					r === "schedule" ||
+					r.startsWith("followed ") ||
+					r.startsWith("off while "),
+			),
+	);
+	if (!events.length) return null;
+	return (
+		<section class="card">
+			<h2>Device power</h2>
+			<ul class="elog">
+				{events.map((e) => (
+					<li key={`${e.at}-${e.id}`}>
+						<time>{clockSeconds(e.at, store.offset.value)}</time>
+						<span>
+							{e.id} {e.command?.power ? "on" : "off"} · {e.reasons.at(-1)}
+						</span>
+					</li>
+				))}
+			</ul>
+		</section>
 	);
 }

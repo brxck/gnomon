@@ -13,6 +13,25 @@ import { recent } from "../src/service/ui/format";
 import { file } from "./house-config";
 
 const sun = { sunrise: 360, sunset: 1080 };
+test("schedule edits apply live, export and reset", async () => {
+	const { api, c, write, get } = await setup();
+	try {
+		const rule = { devices: ["Plug"], on: "19:00", off: "23:00" };
+		expect((await write("PUT", "/api/config/schedules", [rule])).status).toBe(
+			200,
+		);
+		expect(c.config.schedules[0]).toMatchObject(rule);
+		expect((await get("/api/config/export")).body.schedules[0]).toMatchObject(
+			rule,
+		);
+		expect(
+			(await write("DELETE", "/api/config/overlay/schedules")).status,
+		).toBe(200);
+		expect(c.config.schedules).toEqual([]);
+	} finally {
+		await api.stop();
+	}
+});
 async function setup(saved?: unknown) {
 	const settings = new Settings(file, saved);
 	const header: Header = {

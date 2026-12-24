@@ -218,6 +218,12 @@ export function changeLine(c: Change): { what: string; how: string } {
 				what: fadeLabels[c.field],
 				how: `${c.value / 1000} s, was ${c.was / 1000} s`,
 			};
+		case "followers":
+		case "schedules":
+			return {
+				what: c.kind === "followers" ? "Followers" : "Schedules",
+				how: String(c.count),
+			};
 		case "remote":
 			return {
 				what: `${c.remote} ${c.button}`,

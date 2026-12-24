@@ -25,6 +25,7 @@ import {
 	putButton,
 	removeButton,
 	resetChange,
+	saveRules,
 	setFade,
 	setHoldTtl,
 } from "./config";
@@ -83,6 +84,8 @@ export function SettingsPage({ store }: { store: Store }) {
 					{view.fallback ? <Fallback view={view} /> : null}
 					<HoldCard store={store} view={view} />
 					<RemotesCard store={store} view={view} />
+					<Rules view={view} kind="followers" />
+					<Rules view={view} kind="schedules" />
 					<SavedCard view={view} />
 					<ConfigOnly view={view} />
 				</main>
@@ -565,6 +568,218 @@ function Step(p: {
 				</button>
 			</span>
 		</div>
+	);
+}
+function modeName(mode: string) {
+	if (mode === "both") return "Both";
+	return mode === "onOnly" ? "On only" : "Off only";
+}
+function ruleTitle(
+	rule: ConfigView["followers"][number] | ConfigView["schedules"][number],
+) {
+	return "device" in rule ? rule.device : rule.devices.join(", ");
+}
+function ruleDetail(
+	rule: ConfigView["followers"][number] | ConfigView["schedules"][number],
+) {
+	return "device" in rule ? rule.group : `${rule.on} – ${rule.off}`;
+}
+function readRule(
+	form: HTMLFormElement,
+	follow: boolean,
+	group: string,
+	mode: string,
+) {
+	const data = new FormData(form);
+	const read = (key: string) => String(data.get(key) ?? "").trim();
+	if (follow)
+		return {
+			device: read("device"),
+			group,
+			mode,
+			onDelayMs: Number(read("onDelayMs")),
+			offDelayMs: Number(read("offDelayMs")),
+		};
+	return {
+		devices: read("devices")
+			.split(",")
+			.map((v) => v.trim()),
+		on: read("on"),
+		off: read("off"),
+		days: data.getAll("days").map(Number),
+		offWhile: group ? { group } : undefined,
+	};
+}
+function Rules({
+	view,
+	kind,
+}: {
+	view: ConfigView;
+	kind: "followers" | "schedules";
+}) {
+	const [index, edit] = useState<number | null>(null);
+	const [error, show] = useState("");
+	const [busy, wait] = useState(false);
+	const rules = view[kind];
+	const follow = kind === "followers";
+	const groups = view.house.groups;
+	const f = view.followers[index ?? -1];
+	const s = view.schedules[index ?? -1];
+	const [group, choose] = useState("");
+	const [mode, setMode] = useState("");
+	function open(i: number) {
+		show("");
+		edit(i);
+		choose(
+			follow
+				? (view.followers[i]?.group ?? groups[0] ?? "")
+				: (view.schedules[i]?.offWhile?.group ?? ""),
+		);
+		setMode(view.followers[i]?.mode ?? "both");
+	}
+	async function save(value?: object) {
+		if (index === null) return;
+		const next: unknown[] = [...rules];
+		next.splice(index, 1, ...(value ? [value] : []));
+		wait(true);
+		try {
+			await saveRules(kind, next);
+			edit(null);
+		} catch (e) {
+			show(e instanceof Error ? e.message : "Could not save");
+		} finally {
+			wait(false);
+		}
+	}
+	const field = (label: string, name: string, value: string | number) => (
+		<label class="mrow prow plain">
+			<span class="name">{label}</span>
+			<input
+				required
+				name={name}
+				type={typeof value === "number" ? "number" : "text"}
+				min="0"
+				defaultValue={value}
+			/>
+		</label>
+	);
+	return (
+		<section class="card rules">
+			<div class="card-head">
+				<h2>{follow ? "Followers" : "Schedules"}</h2>
+				<span class="faint">{rules.length}</span>
+			</div>
+			{index === null ? (
+				<>
+					{rules.map((rule, i) => (
+						<button
+							class="mrow plain"
+							type="button"
+							key={ruleTitle(rule)}
+							onClick={() => open(i)}
+						>
+							<span class="name">{ruleTitle(rule)}</span>
+							<span class="faint">{ruleDetail(rule)}</span>
+						</button>
+					))}
+					<div class="add-row">
+						{follow && !groups.length ? (
+							<span class="faint">Add a group in config.json first.</span>
+						) : (
+							<button
+								class="btn"
+								type="button"
+								onClick={() => open(rules.length)}
+							>
+								<Icon k="plus" />
+								{follow ? "Add a follower" : "Add a schedule"}
+							</button>
+						)}
+					</div>
+				</>
+			) : (
+				<form
+					onSubmit={(e) => {
+						e.preventDefault();
+						void save(readRule(e.currentTarget, follow, group, mode));
+					}}
+				>
+					{follow ? (
+						<>
+							{field("Device", "device", f?.device ?? "")}
+							<Pick
+								label="Group"
+								options={groups}
+								value={group}
+								onChange={choose}
+							/>
+							<Pick
+								label="Mode"
+								options={["both", "onOnly", "offOnly"]}
+								name={modeName}
+								value={mode}
+								onChange={setMode}
+							/>
+							{field("On delay (ms)", "onDelayMs", f?.onDelayMs ?? 0)}
+							{field("Off delay (ms)", "offDelayMs", f?.offDelayMs ?? 0)}
+						</>
+					) : (
+						<>
+							{field("Devices", "devices", s?.devices.join(", ") ?? "")}
+							<p class="faint">Separate names with commas.</p>
+							{field("On", "on", s?.on ?? "07:00")}
+							{field("Off", "off", s?.off ?? "21:00")}
+							<p class="faint">HH:MM, sunrise or sunset (sunset-30m).</p>
+							<div class="add-row">
+								{["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d, i) => (
+									<label key={d}>
+										{d}
+										<input
+											type="checkbox"
+											name="days"
+											value={i + 1}
+											defaultChecked={s?.days.includes(i + 1) ?? true}
+										/>
+									</label>
+								))}
+							</div>
+							<Pick
+								label="Off while group is on"
+								options={["", ...groups]}
+								name={(g) => g || "None"}
+								value={group}
+								onChange={choose}
+							/>
+						</>
+					)}
+					<p hidden={!error} role="alert">
+						{error}
+					</p>
+					<div class="add-row">
+						<button class="btn" disabled={busy} type="submit">
+							Save
+						</button>
+						<button
+							class="btn quiet"
+							type="button"
+							disabled={busy}
+							onClick={() => edit(null)}
+						>
+							Cancel
+						</button>
+						<button
+							hidden={index >= rules.length}
+							class="btn quiet"
+							disabled={busy}
+							type="button"
+							onClick={() => void save()}
+						>
+							Remove
+						</button>
+					</div>
+				</form>
+			)}
+		</section>
 	);
 }
 function Pick(p: {

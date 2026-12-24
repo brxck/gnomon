@@ -28,6 +28,8 @@ async function write(method: string, path: string, body?: unknown) {
 	configView.value = view;
 	return view;
 }
+export const saveRules = (kind: "followers" | "schedules", rules: unknown[]) =>
+	write("PUT", at(kind), rules);
 export const saveProfile = (name: string, values: Profile) =>
 	write("PUT", at("profiles", name), values);
 export const createProfile = (name: string, from: string | null) =>

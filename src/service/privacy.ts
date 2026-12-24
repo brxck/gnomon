@@ -26,6 +26,14 @@ export function privacy() {
 		c.rooms = keys(c.rooms);
 		c.profiles = keys(c.profiles);
 		c.groups = keys(c.groups);
+		for (const f of c.followers) {
+			f.device = hash(f.device);
+			f.group = hash(f.group);
+		}
+		for (const s of c.schedules) {
+			s.devices = s.devices.map(hash);
+			if (s.offWhile) s.offWhile.group = hash(s.offWhile.group);
+		}
 		c.remotes = keys(c.remotes);
 		if (c.remoteFades.byRemote)
 			c.remoteFades.byRemote = keys(c.remoteFades.byRemote);
@@ -75,6 +83,7 @@ export function privacy() {
 			}
 			// The config above is already merged with it.
 			delete h.saved.overlay;
+			delete h.saved.history;
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
 			if (h.saved.vias) h.saved.vias = keys(h.saved.vias);
 			h.saved.lights = keys(h.saved.lights);
@@ -90,7 +99,15 @@ export function privacy() {
 			const f = structuredClone(source),
 				i = f.input;
 			names(i);
-			for (const d of f.decisions) d.id = hash(d.id);
+			for (const d of f.decisions) {
+				d.id = hash(d.id);
+				d.reasons = d.reasons.map((r) => {
+					if (r.startsWith("followed ")) return `followed ${hash(r.slice(9))}`;
+					if (r.startsWith("off while "))
+						return `off while ${hash(r.slice(10, -3))} on`;
+					return r;
+				});
+			}
 			if (i.type === "mqtt") {
 				const [prefix, id = "", op] = i.topic.split("/");
 				if (

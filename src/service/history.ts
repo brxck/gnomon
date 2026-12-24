@@ -269,7 +269,16 @@ type Last = LightDay["last"];
 // Switches, power, calibration and holds, as ticks.
 function changes(d: Decision, flags: Flags, before: Last, on: boolean): Tick[] {
 	const out: Tick[] = [];
-	if (d.event === "remote") out.push(["ev", "Remote or switch"]);
+	if (d.event === "remote")
+		out.push([
+			"ev",
+			d.reasons.find(
+				(r) =>
+					r === "schedule" ||
+					r.startsWith("followed ") ||
+					r.startsWith("off while "),
+			) ?? "Remote or switch",
+		]);
 	if (d.event === "external") out.push(["ev", "Set outside Gnomon"]);
 	if (d.event === "calibrate")
 		out.push(["cal", `Calibrated to ${signed(d.offsetK ?? 0)}`]);

@@ -3080,6 +3080,42 @@ fieldset.jump {
 .settings > * {
 	min-width: 0;
 }
+.rules .mrow {
+	width: 100%;
+	justify-content: space-between;
+	overflow-wrap: anywhere;
+}
+.rules button.mrow {
+	background: transparent;
+	color: inherit;
+	border: none;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.rules label.mrow.plain {
+	grid-template-columns: 42% minmax(0, 1fr);
+}
+.rules .mrow input {
+	width: 100%;
+	font: inherit;
+	background: transparent;
+	color: inherit;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	padding: 8px;
+}
+.rules .add-row {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	justify-content: space-between;
+}
+.rules .add-row label {
+	display: grid;
+	justify-items: center;
+	gap: 6px;
+}
 .issues {
 	margin: 6px 0 0;
 	padding-left: 18px;
