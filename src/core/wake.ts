@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Values } from "../curve";
 export const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const days = z
+export const days = z
 	.array(z.number().int().min(1).max(7))
 	.nonempty()
 	.refine((d) => new Set(d).size === d.length);
