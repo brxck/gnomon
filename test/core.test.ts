@@ -15,6 +15,34 @@ const caps = capabilities.parse({
 });
 const sun = { sunrise: 360, sunset: 1080 };
 const start = () => initial(profile.parse({}), caps, 720, sun);
+test("power fades protect brightness through latency and grace, then allow outside changes", () => {
+	for (const power of [true, false]) {
+		const report = (at: number, brightnessPct: number): Event => ({
+			type: "report",
+			at,
+			value: { on: true, brightnessPct },
+		});
+		let state = reduce(start(), report(0, 80), 0).state;
+		state = reduce(
+			state,
+			{ type: "remote", power, set: {}, transition: 40000 },
+			1,
+		).state;
+		state = reduce(
+			state,
+			{ type: "sent", command: { power, user: true, transition: 40000 } },
+			100,
+		).state;
+		if (!power) expect(state.stopUntil).toBe(70250);
+		state = reduce(state, report(35000, 50), 35000).state;
+		state = reduce(state, report(70249, 30), 70249).state;
+		expect(state.overrides).toEqual({});
+		expect(
+			reduce(state, report(70251, 65), 70251).state.overrides.brightnessPct
+				?.source,
+		).toBe("report");
+	}
+});
 const tick: Event = { type: "tick", minute: 720, sun };
 const manual: Event = { type: "remote", set: { brightnessPct: 30 } };
 const ticks = (from: number, count: number): Step[] =>

@@ -25,6 +25,7 @@ import { logger } from "./logger";
 export type Source = "config" | "overlay";
 // GET /api/config: the merged settings, and where each value comes from.
 export type ConfigView = {
+	remoteFades: Config["remoteFades"];
 	// Why the saved overlay was set aside at start-up, if it was.
 	fallback: Issue[] | null;
 	holdTtlMs: { value: number; config: number; source: Source };
@@ -151,6 +152,7 @@ export class Settings {
 				if (action === null) put(remote, button, null);
 		return {
 			fallback: this.fallback,
+			remoteFades: c.remoteFades,
 			holdTtlMs: {
 				value: c.holdTtlMs,
 				config: base.config.holdTtlMs,

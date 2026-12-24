@@ -82,6 +82,7 @@ export type Draft = {
 	step: number;
 	repeatMs: number | null;
 	power: boolean | "toggle";
+	fadeMs?: number;
 	// Set a light: null leaves that one as it is. One of them is needed.
 	brightnessPct: number | null;
 	kelvin: number | null;
@@ -92,6 +93,9 @@ export function draftOf(
 ): Draft {
 	const d: Draft = {
 		kind: kindOf(b),
+		...(b && "fadeMs" in b && b.fadeMs !== undefined
+			? { fadeMs: b.fadeMs }
+			: {}),
 		...first,
 		step: 10,
 		repeatMs: null,
@@ -123,6 +127,16 @@ export function draftOf(
 	return { ...d, light: b.light, step: b.step, repeatMs: b.repeatMs ?? null };
 }
 export function bindingOf(d: Draft): Action | null {
+	const action = effectOf(d);
+	if (
+		action &&
+		d.fadeMs !== undefined &&
+		!("stop" in action || "room" in action)
+	)
+		return { ...action, fadeMs: d.fadeMs };
+	return action;
+}
+function effectOf(d: Draft): Action | null {
 	switch (d.kind) {
 		case "none":
 			return null;
@@ -199,6 +213,11 @@ export function changeLine(c: Change): { what: string; how: string } {
 				what: "Manual changes",
 				how: `${hours(c.value)}, was ${hours(c.was)}`,
 			};
+		case "fade":
+			return {
+				what: fadeLabels[c.field],
+				how: `${c.value / 1000} s, was ${c.was / 1000} s`,
+			};
 		case "remote":
 			return {
 				what: `${c.remote} ${c.button}`,
@@ -206,3 +225,8 @@ export function changeLine(c: Change): { what: string; how: string } {
 			};
 	}
 }
+export const fadeLabels = {
+	on: "Fade on",
+	off: "Fade off",
+	change: "Fade on changes",
+};

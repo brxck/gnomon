@@ -38,6 +38,8 @@ export const deleteProfile = (name: string) =>
 	write("DELETE", at("profiles", name));
 export const setRoomProfile = (room: string, profile: string) =>
 	write("PUT", at("rooms", room), { profile });
+export const setFade = (field: "on" | "off" | "change", ms: number) =>
+	write("PUT", at("remoteFades"), { field, ms });
 export const setHoldTtl = (holdTtlMs: number) =>
 	write("PUT", at("hold"), { holdTtlMs });
 export const putButton = (remote: string, button: string, action: Binding) =>

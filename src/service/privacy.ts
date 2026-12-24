@@ -27,6 +27,8 @@ export function privacy() {
 		c.profiles = keys(c.profiles);
 		c.groups = keys(c.groups);
 		c.remotes = keys(c.remotes);
+		if (c.remoteFades.byRemote)
+			c.remoteFades.byRemote = keys(c.remoteFades.byRemote);
 		for (const l of Object.values(c.lights)) {
 			l.room = hash(l.room);
 			l.coordinator = hash(l.coordinator);

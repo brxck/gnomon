@@ -33,7 +33,18 @@ export const capabilities = z
 export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 const power = z.union([z.boolean(), z.literal("toggle")]);
+export const fade = z.number().int().nonnegative();
+export const fadeKey = z.enum(["on", "off", "change"]);
+const fades = z.strictObject({ on: fade, off: fade, change: fade });
+const remoteFades = fades.extend({
+	on: fade.default(400),
+	off: fade.default(400),
+	change: fade.default(200),
+	byRemote: map(fades.partial()).optional(),
+});
+const fadeMs = fade.optional();
 const step = {
+	fadeMs,
 	step: z.number().min(-100).max(100),
 	repeatMs: z.number().min(200).optional(),
 };
@@ -43,9 +54,10 @@ const action = z.union([
 	z.strictObject({ group: id, ...step }),
 	z.strictObject({ group: id, stop: z.literal(true) }),
 	z.strictObject({ light: id, stop: z.literal(true) }),
-	z.strictObject({ group: id, power }),
-	z.strictObject({ light: id, power }),
+	z.strictObject({ group: id, power, fadeMs }),
+	z.strictObject({ light: id, power, fadeMs }),
 	z.strictObject({
+		fadeMs,
 		light: id,
 		set: values
 			.partial()
@@ -82,6 +94,7 @@ export const config = z
 		),
 		groups: map(z.object({ topic: id, lights: z.array(id).nonempty() })),
 		remotes: map(map(binding)),
+		remoteFades: remoteFades.prefault({}),
 	})
 	// Each reference must name something that exists. The issue's path is
 	// the field that names it, so an editor can show it in place.

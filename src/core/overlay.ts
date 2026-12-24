@@ -3,7 +3,14 @@
 // pass the same `config` schema as the file itself. Pure: no I/O.
 import { z } from "zod";
 import { type Profile, profile } from "../curve";
-import { type Binding, binding, type Config, config } from "./config";
+import {
+	type Binding,
+	binding,
+	type Config,
+	config,
+	fade,
+	fadeKey,
+} from "./config";
 
 const id = z.string().min(1);
 // A name given to a profile in the UI. It's the key in config.json.
@@ -12,6 +19,7 @@ export const profileName = z
 	.max(40, "Use at most 40 characters")
 	.regex(/^[a-z0-9][a-z0-9-]*$/, "Use lower case letters, numbers and dashes");
 export const overlay = z.strictObject({
+	remoteFades: z.partialRecord(fadeKey, fade).optional(),
 	// Changed fields by profile name, and whole profiles made in the UI.
 	profiles: z.record(id, z.record(z.string(), z.unknown())).optional(),
 	// config.json profile name -> its name now.
@@ -81,6 +89,8 @@ export function merge(file: Raw, o: Overlay): Raw {
 	out["profiles"] = profiles;
 	out["rooms"] = rooms;
 	if (o.holdTtlMs !== undefined) out["holdTtlMs"] = o.holdTtlMs;
+	if (o.remoteFades)
+		out["remoteFades"] = { ...record(out["remoteFades"]), ...o.remoteFades };
 	if (o.remotes) out["remotes"] = rebind(out["remotes"], o.remotes);
 	return out;
 }
@@ -216,6 +226,8 @@ const without = <T>(map: Record<string, T> | undefined, key: string) => {
 // Drop empty parts, so an overlay with nothing in it is {}.
 function tidy(o: Overlay): Overlay {
 	const out: Overlay = {};
+	if (o.remoteFades && Object.keys(o.remoteFades).length)
+		out.remoteFades = o.remoteFades;
 	if (o.profiles && Object.keys(o.profiles).length) out.profiles = o.profiles;
 	if (o.renamed && Object.keys(o.renamed).length) out.renamed = o.renamed;
 	if (o.deleted?.length) out.deleted = o.deleted;
@@ -335,6 +347,16 @@ export function setRoom(
 	else rooms[room] = { profile: name };
 	return tidy({ ...o, rooms });
 }
+export function setFade(
+	base: Base,
+	o: Overlay,
+	key: z.infer<typeof fadeKey>,
+	ms: number,
+) {
+	const remoteFades = { ...o.remoteFades, [key]: ms };
+	if (ms === base.config.remoteFades[key]) delete remoteFades[key];
+	return tidy({ ...o, remoteFades });
+}
 export function setHoldTtl(base: Base, o: Overlay, ms: number): Overlay {
 	const next: Overlay = { ...o, holdTtlMs: ms };
 	if (ms === base.config.holdTtlMs) delete next.holdTtlMs;
@@ -395,6 +417,13 @@ export function reset(
 }
 // The hold length, a room's profile, and remotes: just drop the entry.
 function resetPlain(o: Overlay, [kind, a, b, ...more]: string[]) {
+	if (
+		kind === "remoteFades" &&
+		b === undefined &&
+		fadeKey.safeParse(a).success &&
+		a !== undefined
+	)
+		return tidy({ ...o, remoteFades: without(o.remoteFades, a) ?? {} });
 	if (kind === "holdTtlMs" && a === undefined) {
 		const next = { ...o };
 		delete next.holdTtlMs;
@@ -481,6 +510,13 @@ export type Change =
 	| { key: string[]; kind: "holdTtlMs"; value: number; was: number }
 	| {
 			key: string[];
+			kind: "fade";
+			field: z.infer<typeof fadeKey>;
+			value: number;
+			was: number;
+	  }
+	| {
+			key: string[];
 			kind: "remote";
 			remote: string;
 			button: string;
@@ -509,6 +545,17 @@ export function changes(base: Base, o: Overlay): Change[] {
 			profile: r.profile,
 			was: configured(base, o, room),
 		});
+	for (const field of fadeKey.options) {
+		const value = o.remoteFades?.[field];
+		if (value !== undefined)
+			out.push({
+				key: ["remoteFades", field],
+				kind: "fade",
+				field,
+				value,
+				was: base.config.remoteFades[field],
+			});
+	}
 	if (o.holdTtlMs !== undefined)
 		out.push({
 			key: ["holdTtlMs"],

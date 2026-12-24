@@ -77,6 +77,26 @@ Group lists must match the actual Z2M groups.
 
 ### Remote buttons
 
+Settings → Remotes shows **Fade on**, **Fade off** and **Fade on changes**
+in seconds. In config.json, use whole milliseconds (zero is instant).
+The top-level `remoteFades` below shows the defaults and one optional
+override for a fictional remote.
+
+```json
+{
+  "remoteFades": {
+    "on": 400, "off": 400, "change": 200,
+    "byRemote": {"desk_switch": {"off": 1200}}
+  }
+}
+```
+
+Toggle uses the fade for the resulting power state. Steps and brightness
+or colour sets use `change`. Each omitted field inherits the house value.
+An action like `{"light":"lamp","power":false,"fadeMs":0}` overrides both
+levels. Repeating steps cap each fade at `repeatMs`, including the first.
+Fades leave hold durations and curve timing unchanged.
+
 Use `power: true`, `false` or `"toggle"` with either a light or a group.
 Toggle turns the target off if any targeted light was last reported on.
 Otherwise it turns the target on. Turning on clears manual holds and
@@ -197,6 +217,7 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   - `DELETE /api/config/profiles/day` is refused (409) while a room uses it.
   - `PUT /api/config/rooms/zone` takes `{"profile":"evening"}`.
   - `PUT /api/config/hold` takes `{"holdTtlMs":14400000}`.
+  - `PUT /api/config/remoteFades` takes e.g. `{"field":"on","ms":600}`.
   - `PUT /api/config/remotes/button/dim` takes a binding, as in config.json.
     `DELETE` removes the button.
   - `DELETE /api/config/overlay/<key>` undoes one change, with the `key`

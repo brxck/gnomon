@@ -14,7 +14,7 @@
 //
 // A refused edit answers 400, 404 or 409 with {errors: [{path, message}]}.
 import { z } from "zod";
-import { binding } from "../core/config";
+import { binding, fade, fadeKey } from "../core/config";
 import {
 	createProfile,
 	deleteProfile,
@@ -25,6 +25,7 @@ import {
 	Refused,
 	renameProfile,
 	reset,
+	setFade,
 	setHoldTtl,
 	setRoom,
 } from "../core/overlay";
@@ -107,6 +108,17 @@ export function configApi(
 			([key = ""], body) => {
 				const name = parse(room, body).profile;
 				return edit((base, o, merged) => setRoom(base, o, merged, key, name));
+			},
+		],
+		[
+			"PUT",
+			"remoteFades",
+			(_, body) => {
+				const { field, ms } = parse(
+					z.strictObject({ field: fadeKey, ms: fade }),
+					body,
+				);
+				return edit((base, o) => setFade(base, o, field, ms));
 			},
 		],
 		[
