@@ -103,7 +103,14 @@ export class Controller {
 	log: import("./session").Decision[] = [];
 	holds = new Map<
 		string,
-		{ by: string; step: number; next: number; period: number; end: number }
+		{
+			by: string;
+			step: number;
+			next: number;
+			period: number;
+			end: number;
+			transition: number;
+		}
 	>();
 	// Bridge model per light, for the status page.
 	models = new Map<string, string>();
@@ -487,7 +494,7 @@ export class Controller {
 				),
 			});
 	}
-	step(id: string, delta: number, by?: string) {
+	step(id: string, delta: number, by?: string, transition = 0) {
 		const s = this.states.get(id);
 		if (!s?.confirmed?.on) return;
 		const base =
@@ -497,11 +504,16 @@ export class Controller {
 		this.pass(id, {
 			type: "remote",
 			set: { brightnessPct: clamp(base + delta, 1, 100) },
+			transition,
 			by,
 		});
 	}
 	action(remote: string, key: string) {
 		const value = this.config.remotes[remote]?.[key];
+		const defaults = this.config.remoteFades;
+		const override = defaults.byRemote?.[remote];
+		const fade = (field: "on" | "off" | "change") =>
+			override?.[field] ?? defaults[field];
 		if (!value) return;
 		for (const a of Array.isArray(value) ? value : [value]) {
 			if ("room" in a) {
@@ -517,21 +529,37 @@ export class Controller {
 						: a.power;
 				for (const id of lights) {
 					this.holds.delete(id);
-					this.pass(id, { type: "remote", power, set: {}, by: remote });
+					this.pass(id, {
+						type: "remote",
+						power,
+						set: {},
+						by: remote,
+						transition: a.fadeMs ?? fade(power ? "on" : "off"),
+					});
 				}
 			} else {
 				for (const id of lights) {
 					this.holds.delete(id);
 					if ("set" in a)
-						this.pass(id, { type: "remote", set: a.set, by: remote });
+						this.pass(id, {
+							type: "remote",
+							set: a.set,
+							by: remote,
+							transition: a.fadeMs ?? fade("change"),
+						});
 					if ("step" in a) {
-						this.step(id, a.step, remote);
+						const transition = Math.min(
+							a.fadeMs ?? fade("change"),
+							a.repeatMs ?? Infinity,
+						);
+						this.step(id, a.step, remote, transition);
 						if (a.repeatMs)
 							this.holds.set(id, {
 								by: remote,
 								step: a.step,
 								next: this.now() + a.repeatMs,
 								period: a.repeatMs,
+								transition,
 								end: this.now() + 10000,
 							});
 					}
@@ -686,7 +714,7 @@ export class Controller {
 		for (const [id, h] of this.holds) {
 			if (now >= h.end) this.holds.delete(id);
 			else if (now >= h.next) {
-				this.step(id, h.step, h.by);
+				this.step(id, h.step, h.by, h.transition);
 				h.next = now + h.period;
 			}
 		}

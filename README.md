@@ -21,7 +21,8 @@ plugin and no cloud.
   that support it are pre-set while off, so they come on at the right colour.
 - **Maps remote buttons.** Toggle one light or a whole group, dim the
   lights that are on, or run [several actions](docs/guide.md#remote-buttons)
-  in order with one press.
+  in order with one press. Adjust fades for on, off and brightness or
+  colour changes in Settings, with overrides per remote or button action.
 - **Puts presses first.** Button presses go out ahead of curve updates, and
   sends are paced so the Zigbee network isn't flooded.
 - **Calibrates bulbs.** Give a light that runs warm or cool a fixed offset,

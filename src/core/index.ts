@@ -71,6 +71,7 @@ export type State = {
 	>;
 	stopping: boolean;
 	stopUntil?: number;
+	powerFadeUntil?: number;
 	offlineAt?: number;
 	holdTtlMs: number;
 	busyUntil?: number;
@@ -142,6 +143,21 @@ function wakePower(s: State, start?: boolean): Command | undefined {
 function overridesAfter(previous: State, e: Event) {
 	return e.type === "remote" && e.power ? {} : { ...previous.overrides };
 }
+function recordSent(s: State, cmd: Command, now: number) {
+	const until = now + cmd.transition + s.caps.reportLatencyMs + graceMs;
+	// Power-only commands can also produce intermediate brightness reports.
+	if (cmd.user && cmd.power !== undefined)
+		s.powerFadeUntil = cmd.transition ? until : now;
+	if (cmd.power === false && s.stopping) s.stopUntil = until;
+	if (cmd.power !== false && cmd.user && now < (s.busyUntil ?? 0))
+		s.retry = cmd;
+	if (cmd.transition) s.busyUntil = now + cmd.transition;
+	s.commanded = { asked: cmd, when: now };
+	for (const a of axes) {
+		const asked = cmd[a];
+		if (asked !== undefined) s.claims[a] = { asked, until };
+	}
+}
 export function reduce(
 	previous: State,
 	e: Event,
@@ -186,21 +202,7 @@ export function reduce(
 			s.holdTtlMs = e.holdTtlMs;
 			break;
 		case "sent": {
-			const cmd = e.command;
-			if (cmd.power === false && s.stopping)
-				s.stopUntil = now + cmd.transition + c.reportLatencyMs + graceMs;
-			if (cmd.power !== false && cmd.user && now < (s.busyUntil ?? 0))
-				s.retry = cmd;
-			if (cmd.transition) s.busyUntil = now + cmd.transition;
-			s.commanded = { asked: cmd, when: now };
-			for (const a of axes) {
-				const asked = cmd[a];
-				if (asked !== undefined)
-					s.claims[a] = {
-						asked,
-						until: now + cmd.transition + c.reportLatencyMs + graceMs,
-					};
-			}
+			recordSent(s, e.command, now);
 			return done("sent");
 		}
 		case "report": {
@@ -221,6 +223,7 @@ export function reduce(
 				s.overrides = {};
 				s.claims = {};
 				s.stopping = false;
+				delete s.powerFadeUntil;
 			} else {
 				for (const a of axes) {
 					const prior = previous.confirmed?.[a],
@@ -244,6 +247,7 @@ export function reduce(
 					if (
 						previous.confirmed?.on &&
 						now >= (s.claims[a]?.until ?? 0) &&
+						(a !== "brightnessPct" || now >= (s.powerFadeUntil ?? 0)) &&
 						(changed || modeChange)
 					) {
 						s.overrides[a] = {
@@ -270,7 +274,12 @@ export function reduce(
 				s.stopUntil = now + (e.transition ?? 0) + c.reportLatencyMs + graceMs;
 			}
 			if (e.type === "remote")
-				user = { ...e.set, power: e.power, user: true, transition: 0 };
+				user = {
+					...e.set,
+					power: e.power,
+					user: true,
+					transition: e.transition ?? 0,
+				};
 			for (const a of axes) {
 				const value =
 					e.set[a] ??

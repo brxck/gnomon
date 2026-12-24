@@ -12,6 +12,7 @@ import {
 	type Draft,
 	describe,
 	draftOf,
+	fadeLabels,
 	hours,
 	KINDS,
 	sameBinding,
@@ -24,6 +25,7 @@ import {
 	putButton,
 	removeButton,
 	resetChange,
+	setFade,
 	setHoldTtl,
 } from "./config";
 import { clockTime, dateLabel, fmtK, roomName } from "./format";
@@ -233,7 +235,10 @@ function rowsOf(view: ConfigView, remote: string): Row[] {
 			rows.push({ button: s.action, action: null, over: false });
 	return rows;
 }
+
 function RemotesCard({ store, view }: { store: Store; view: ConfigView }) {
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
 	const remotes = Object.keys(view.remotes);
 	const l = listening.value;
 	const offset = store.offset.value;
@@ -265,6 +270,33 @@ function RemotesCard({ store, view }: { store: Store; view: ConfigView }) {
 					{remotes.length} remote{remotes.length === 1 ? "" : "s"}
 				</span>
 			</div>
+			{(["on", "off", "change"] as const).map((field) => {
+				const ms = view.remoteFades[field];
+				return (
+					<Step
+						key={field}
+						label={fadeLabels[field]}
+						value={ms}
+						min={0}
+						max={Number.MAX_SAFE_INTEGER}
+						step={100}
+						text={`${ms / 1000} s`}
+						disabled={busy || store.offline.value}
+						onChange={async (v) => {
+							setBusy(true);
+							try {
+								await setFade(field, v);
+								setError("");
+							} catch (e) {
+								setError(failed(e));
+							} finally {
+								setBusy(false);
+							}
+						}}
+					/>
+				);
+			})}
+			{error ? <p class="note warn">{error}</p> : null}
 			{remotes.map((r) => {
 				const last = view.seen[r]?.[0];
 				return (
@@ -485,6 +517,7 @@ function ConfigOnly({ view }: { view: ConfigView }) {
 // A − + pair for the button sheet.
 // A null value is left as it is; either button starts it from start.
 function Step(p: {
+	disabled?: boolean;
 	label: string;
 	hint?: ComponentChildren;
 	value: number | null;
@@ -516,7 +549,7 @@ function Step(p: {
 					type="button"
 					class="btn sq"
 					aria-label={`${p.label}, less`}
-					disabled={v !== null && v <= p.min}
+					disabled={p.disabled || (v !== null && v <= p.min)}
 					onClick={() => to(-1)}
 				>
 					<Icon k="minus" />
@@ -525,7 +558,7 @@ function Step(p: {
 					type="button"
 					class="btn sq"
 					aria-label={`${p.label}, more`}
-					disabled={v !== null && v >= p.max}
+					disabled={p.disabled || (v !== null && v >= p.max)}
 					onClick={() => to(1)}
 				>
 					<Icon k="plus" />

@@ -208,6 +208,46 @@ test("one button powers on before setting both lights to full", () => {
 		expect(c.states.get(id)?.overrides.brightnessPct?.value).toBe(100);
 	}
 });
+test("remote fades resolve by action, remote and house, capped on every repeat", () => {
+	for (const [key, on, seconds] of [
+		["on", false, 0.7],
+		["off", true, 0.9],
+		["toggle", true, 0.9],
+		["toggle", false, 0.7],
+		["down_press", true, 0.6],
+		["hold", true, 0.25],
+		["colour", true, 0],
+		["level", true, 0.6],
+	] as const) {
+		const h = new House();
+		h.light("lamp", {}, on);
+		h.group("pair", "lamp");
+		const { c } = start(h);
+		expect(c.config.remoteFades).toEqual({ on: 400, off: 400, change: 200 });
+		c.config = config.parse({
+			...c.config,
+			remoteFades: {
+				on: 700,
+				off: 800,
+				byRemote: { button: { off: 900, change: 600 } },
+			},
+			remotes: {
+				button: {
+					...c.config.remotes["button"],
+					colour: { light: "lamp", set: { kelvin: 3200 }, fadeMs: 0 },
+					level: { light: "lamp", set: { brightnessPct: 65 } },
+				},
+			},
+		});
+		h.run(2000);
+		h.attempts.length = 0;
+		c.action("button", key);
+		h.run(key === "hold" ? 2400 : 2100);
+		expect(h.attempts.map((a) => a.set.transition)).toEqual(
+			key === "hold" ? [seconds, seconds] : [seconds],
+		);
+	}
+});
 test("burst coalesces and press jumps ahead of drift", () => {
 	const h = new House();
 	for (let i = 0; i < 20; i++) h.light(String(i));
@@ -235,8 +275,8 @@ test("bound turn-on uses staged colour immediately", () => {
 	h.at(300, () => r.switch(true)).run(301);
 	expect(b.value.on).toBeTrue();
 	expect(b.value.kelvin).toBeLessThan(2210);
-	converge(h, 1, 1000, () => b.value.brightnessPct === 20);
-	h.run(1301);
+	converge(h, 1, 1400, () => b.value.brightnessPct === 20);
+	h.run(1701);
 });
 test("small adjustment survives drift and unavailability until off", () => {
 	const h = new House();

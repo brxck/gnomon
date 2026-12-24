@@ -9,8 +9,17 @@ export function read(text: string) {
 	const [first, ...rows] = text.trim().split("\n");
 	const header: Header = JSON.parse(first ?? "");
 	if (header.version !== 1) throw Error("Unsupported capture");
-	header.config = config.parse(header.config);
+	// Captures made before remote fades used instantaneous commands.
+	function recorded(c: Header["config"]) {
+		const parsed = config.parse(c);
+		if (!Object.hasOwn(c, "remoteFades"))
+			parsed.remoteFades = { on: 0, off: 0, change: 0 };
+		return parsed;
+	}
+	header.config = recorded(header.config);
 	const frames: Frame[] = rows.map((s) => JSON.parse(s));
+	for (const { input } of frames)
+		if (input.type === "config") input.config = recorded(input.config);
 	return { header, frames };
 }
 export function replay(
