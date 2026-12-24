@@ -30,11 +30,57 @@ export class Power {
 	private windows = new Map<string, string>();
 	private pending = new Map<string, Request>();
 	private offline = new Set<string>();
+	private reports = new Map<string, boolean>();
+	private weekday: Intl.DateTimeFormat;
 	constructor(
 		private config: Config,
 		private now: () => number,
 		private send: (id: string, r: Request) => void,
-	) {}
+	) {
+		this.weekday = new Intl.DateTimeFormat("en", {
+			weekday: "short",
+			timeZone: config.timezone,
+		});
+	}
+	// Editing a different device should never end a manual override.
+	reconfigure(next: Config) {
+		const unchanged = new Set(
+			next.followers
+				.filter((f) =>
+					this.config.followers.some(
+						(old) => JSON.stringify(old) === JSON.stringify(f),
+					),
+				)
+				.map((f) => f.device),
+		);
+		for (const id of this.pending.keys())
+			if (!unchanged.has(id)) this.pending.delete(id);
+		for (const id of this.windows.keys()) {
+			const rule = next.schedules.find((r) => r.devices.includes(id));
+			if (
+				!rule ||
+				!this.config.schedules.some(
+					(old) => JSON.stringify(old) === JSON.stringify(rule),
+				)
+			)
+				this.windows.delete(id);
+		}
+		this.config = next;
+		for (const f of next.followers) {
+			const on = this.groups.get(f.group);
+			if (on !== undefined && !unchanged.has(f.device)) this.follow(f, on);
+		}
+		this.flush();
+	}
+	report(id: string, on: boolean) {
+		if (!this.config.followers.some((f) => f.device === id)) return;
+		const previous = this.reports.get(id);
+		this.reports.set(id, on);
+		if (previous !== undefined && previous !== on) this.pending.delete(id);
+	}
+	manual(id: string) {
+		this.pending.delete(id);
+	}
 	availability(id: string, online: boolean) {
 		if (!online) this.offline.add(id);
 		else if (this.offline.delete(id)) this.windows.delete(id);
@@ -42,24 +88,22 @@ export class Power {
 	group(group: string, on: boolean) {
 		if (this.groups.get(group) === on) return;
 		this.groups.set(group, on);
-		for (const f of this.config.followers) {
-			if (f.group !== group) continue;
-			this.pending.delete(f.device);
-			if (f.mode === (on ? "offOnly" : "onOnly")) continue;
-			this.pending.set(f.device, {
-				on,
-				reason: `followed ${group}`,
-				at: this.now() + (on ? f.onDelayMs : f.offDelayMs),
-			});
-		}
+		for (const f of this.config.followers)
+			if (f.group === group) this.follow(f, on);
 		this.flush();
+	}
+	private follow(f: Config["followers"][number], on: boolean) {
+		this.pending.delete(f.device);
+		if (f.mode === (on ? "offOnly" : "onOnly")) return;
+		this.pending.set(f.device, {
+			on,
+			reason: `followed ${f.group}`,
+			at: this.now() + (on ? f.onDelayMs : f.offDelayMs),
+		});
 	}
 	schedule(minute: number, sun: Sun) {
 		if (!this.config.schedules.length) return;
-		const weekday = new Intl.DateTimeFormat("en", {
-			weekday: "short",
-			timeZone: this.config.timezone,
-		}).format(this.now());
+		const weekday = this.weekday.format(this.now());
 		const day =
 			["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(weekday) + 1;
 		for (const rule of this.config.schedules) {

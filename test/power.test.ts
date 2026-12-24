@@ -40,6 +40,15 @@ function setup(options: object) {
 	};
 }
 const follower = { device: "Plug", group: "pair" };
+test("a hand change cancels a pending delayed follower", () => {
+	const { c, report, advance, sent } = setup({
+		followers: [{ ...follower, onDelayMs: 1000 }],
+	});
+	report("Den lamp", "ON");
+	c.receive("zigbee2mqtt/Plug/set", { state: "OFF" });
+	advance(1100);
+	expect(sent).toEqual([]);
+});
 test("any on, all off, manual power survives partial reports and remote acts before reports", () => {
 	const { c, sent, report } = setup({ followers: [follower] });
 	report("Den lamp", "ON");

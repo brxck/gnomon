@@ -3085,6 +3085,9 @@ fieldset.jump {
 	justify-content: space-between;
 	overflow-wrap: anywhere;
 }
+.rules [hidden] {
+	display: none;
+}
 .rules button.mrow {
 	background: transparent;
 	color: inherit;

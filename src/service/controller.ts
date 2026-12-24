@@ -468,7 +468,7 @@ export class Controller {
 			JSON.stringify([prev.followers, prev.schedules]) !==
 			JSON.stringify([next.followers, next.schedules])
 		) {
-			this.power = this.makePower();
+			this.power.reconfigure(next);
 			this.observe([...this.states.keys()]);
 		}
 	}
@@ -602,6 +602,7 @@ export class Controller {
 						: a.power;
 				this.observe(lights, power);
 				for (const id of lights) {
+					this.power.manual(id);
 					this.holds.delete(id);
 					this.pass(id, {
 						type: "remote",
@@ -726,6 +727,7 @@ export class Controller {
 				(g) => g.topic === id,
 			);
 			for (const member of this.members.get(id) ?? group?.lights ?? [id]) {
+				this.power.manual(member);
 				this.pass(member, {
 					type: "external",
 					power:
@@ -773,6 +775,7 @@ export class Controller {
 				)
 					return;
 				if (!retained && this.states.get(id)?.available) this.live.set(id, at);
+				this.power.report(id, p["state"] === "ON");
 				this.pass(id, {
 					type: "report",
 					at: this.now(),
