@@ -574,6 +574,14 @@ function Fields(p: {
 }) {
 	const { d, view, set } = p;
 	const lights = view.house.lights;
+	const group = (
+		<Pick
+			label="Group"
+			value={d.group}
+			options={view.house.groups}
+			onChange={(v) => set({ group: v })}
+		/>
+	);
 	const light = (
 		<Pick
 			label="Light"
@@ -597,26 +605,24 @@ function Fields(p: {
 			);
 		case "stop":
 			return light;
+		case "groupStop":
+			return group;
 		case "power":
+		case "lightPower":
 			return (
 				<>
-					<Pick
-						label="Group"
-						value={d.group}
-						options={view.house.groups}
-						onChange={(v) => set({ group: v })}
-					/>
+					{d.kind === "lightPower" ? light : group}
 					<div class="mrow prow plain">
 						<span class="name">Turns it</span>
 						<fieldset class="seg" aria-label="Turns it">
-							{[true, false].map((on) => (
+							{([true, false, "toggle"] as const).map((on) => (
 								<button
 									type="button"
 									key={String(on)}
 									aria-pressed={d.power === on}
 									onClick={() => set({ power: on })}
 								>
-									{on ? "On" : "Off"}
+									{on === "toggle" ? "Toggle" : on ? "On" : "Off"}
 								</button>
 							))}
 						</fieldset>
@@ -655,9 +661,10 @@ function Fields(p: {
 				</>
 			);
 		case "step":
+		case "groupStep":
 			return (
 				<>
-					{light}
+					{d.kind === "step" ? light : group}
 					<Step
 						label="Step"
 						hint="Negative dims"
@@ -707,23 +714,31 @@ function ButtonEditor(p: { view: ConfigView; sheet: ButtonSheet }) {
 	const { view, sheet } = p;
 	const entry = view.remotes[sheet.remote]?.[sheet.button];
 	const current = entry?.action ?? null;
-	const [d, setD] = useState(() =>
-		draftOf(current, {
-			room: Object.keys(view.rooms)[0] ?? "",
-			light: view.house.lights[0] ?? "",
-			group: view.house.groups[0] ?? "",
-		}),
+	const first = {
+		room: Object.keys(view.rooms)[0] ?? "",
+		light: view.house.lights[0] ?? "",
+		group: view.house.groups[0] ?? "",
+	};
+	const [drafts, setDrafts] = useState(() =>
+		(Array.isArray(current) ? current : [current]).map((a) =>
+			draftOf(a, first),
+		),
 	);
+	const [index, select] = useState(0);
+	const d = drafts[index] ?? draftOf(null, first);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const close = () => {
 		buttonSheet.value = null;
 	};
 	const set = (patch: Partial<Draft>) => {
-		setD({ ...d, ...patch });
+		setDrafts(
+			drafts.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+		);
 		setError("");
 	};
-	const next = bindingOf(d);
+	const actions = drafts.map(bindingOf).filter((a) => a !== null);
+	const next = actions.length > 1 ? actions : (actions[0] ?? null);
 	const bound = current !== null;
 	async function run(write: () => Promise<unknown>) {
 		setBusy(true);
@@ -764,8 +779,35 @@ function ButtonEditor(p: { view: ConfigView; sheet: ButtonSheet }) {
 			) : null}
 			<section class="sec">
 				<h3>When pressed</h3>
+				<div class="action-list">
+					{drafts.map((_, i) => (
+						<button
+							class="btn"
+							type="button"
+							key={i}
+							aria-pressed={index === i}
+							onClick={() => select(i)}
+						>
+							Action {i + 1}
+						</button>
+					))}
+					<button
+						class="btn quiet"
+						type="button"
+						onClick={() => {
+							select(drafts.length);
+							setDrafts([...drafts, draftOf(null, first)]);
+						}}
+					>
+						Add action
+					</button>
+				</div>
 				<div class="acts" role="radiogroup" aria-label="When pressed">
-					{KINDS.map(([k, icon, title, desc]) => (
+					{KINDS.filter(
+						([k]) =>
+							view.house.groups.length ||
+							!["power", "groupStep", "groupStop"].includes(k),
+					).map(([k, icon, title, desc]) => (
 						<label key={k}>
 							<input
 								type="radio"

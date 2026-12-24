@@ -43,6 +43,17 @@ function start(h: House, stage = false, offset = 0) {
 		remotes: h.groups.has("pair")
 			? {
 					button: {
+						toggle: { group: "pair", power: "toggle" },
+						single: { light: "lamp", power: "toggle" },
+						dim: { group: "pair", step: -5, repeatMs: 500 },
+						stop: { group: "pair", stop: true },
+						full: [
+							{ group: "pair", power: true },
+							...(h.groups
+								.get("pair")
+								?.map((light) => ({ light, set: { brightnessPct: 100 } })) ??
+								[]),
+						],
 						on: { group: "pair", power: true },
 						off: { group: "pair", power: false },
 						down_press: { light: "lamp", step: -10 },
@@ -115,6 +126,87 @@ test("fade cannot resurrect a light", () => {
 		.at(1500, () => c.tick(720))
 		.run(3000, () => safe(c, h, h.clock.now >= 1960));
 	expect(h.bulbs.get("lamp")?.value.on).toBeFalse();
+});
+test("mixed group toggles off together and back onto the curve", () => {
+	const h = new House();
+	h.light("lamp", {}, false);
+	h.light("second");
+	h.group("pair", "lamp", "second");
+	const { c } = start(h);
+	h.run(500);
+	c.action("button", "toggle");
+	h.run(1800);
+	expect(h.attempts.find((a) => a.name === "pair")).toMatchObject({
+		name: "pair",
+		set: { state: "OFF" },
+	});
+	c.action("button", "toggle");
+	h.run(4000);
+	for (const [id, b] of h.bulbs) {
+		expect(b.value.on).toBeTrue();
+		expect(c.states.get(id)?.overrides).toEqual({});
+		expect(b.value.brightnessPct).toBeCloseTo(
+			c.states.get(id)?.desired.brightnessPct ?? -1,
+			0,
+		);
+	}
+});
+test("light toggles independently and explicit on clears a hold", () => {
+	const h = new House();
+	h.light("lamp");
+	h.light("second");
+	h.group("pair", "lamp", "second");
+	const { c } = start(h);
+	h.run(500);
+	c.action("button", "single");
+	h.run(1800);
+	expect(h.bulbs.get("lamp")?.value.on).toBeFalse();
+	expect(h.bulbs.get("second")?.value.on).toBeTrue();
+	c.action("button", "single");
+	h.run(3500);
+	expect(h.bulbs.get("lamp")?.value.on).toBeTrue();
+	c.action("button", "down_press");
+	expect(c.states.get("lamp")?.overrides.brightnessPct).toBeDefined();
+	c.action("button", "on");
+	expect(c.states.get("lamp")?.overrides).toEqual({});
+});
+test("group repeats from each lit member's own level until release", () => {
+	const h = new House();
+	h.light("lamp");
+	h.light("second");
+	h.light("other", {}, false);
+	h.group("pair", "lamp", "second", "other");
+	const { c } = start(h);
+	h.run(500);
+	c.action("button", "down_press");
+	const levels = () =>
+		[...c.states.values()].map((s) => s.overrides.brightnessPct?.value);
+	const base = c.states.get("second")?.confirmed?.brightnessPct ?? 0;
+	c.action("button", "dim");
+	expect(levels()).toEqual([base - 15, base - 5, undefined]);
+	h.run(1100);
+	c.action("button", "stop");
+	h.run(2500);
+	expect(levels()).toEqual([base - 20, base - 10, undefined]);
+});
+test("one button powers on before setting both lights to full", () => {
+	const h = new House();
+	h.light("lamp", {}, false);
+	h.light("second", {}, false);
+	h.group("pair", "lamp", "second");
+	const { c } = start(h);
+	h.run(500);
+	c.action("button", "full");
+	h.run(3000);
+	expect(h.attempts.slice(0, 3).map((a) => a.name)).toEqual([
+		"pair",
+		"lamp",
+		"second",
+	]);
+	for (const [id, b] of h.bulbs) {
+		expect(b.value).toMatchObject({ on: true, brightnessPct: 100 });
+		expect(c.states.get(id)?.overrides.brightnessPct?.value).toBe(100);
+	}
 });
 test("burst coalesces and press jumps ahead of drift", () => {
 	const h = new House();

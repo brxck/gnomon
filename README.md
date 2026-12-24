@@ -19,6 +19,9 @@ plugin and no cloud.
 - **[Wake](docs/wake.md)** can turn on selected lights before a set time.
   Outside an explicit wake, automatic updates never change power. Lights
   that support it are pre-set while off, so they come on at the right colour.
+- **Maps remote buttons.** Toggle one light or a whole group, dim the
+  lights that are on, or run [several actions](docs/guide.md#remote-buttons)
+  in order with one press.
 - **Puts presses first.** Button presses go out ahead of curve updates, and
   sends are paced so the Zigbee network isn't flooded.
 - **Calibrates bulbs.** Give a light that runs warm or cool a fixed offset,

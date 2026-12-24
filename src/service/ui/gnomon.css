@@ -3039,6 +3039,15 @@ fieldset.jump {
 	min-height: 44px;
 	font-weight: 400;
 }
+.action-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 12px;
+}
+.action-list button[aria-pressed="true"] {
+	text-decoration: underline;
+}
 .sheet-actions {
 	display: flex;
 	justify-content: flex-end;
