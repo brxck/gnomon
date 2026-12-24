@@ -1,1 +1,8 @@
-{"check":{"image":"slot","paths":[],"argv":["sh","-ec","bun run check"],"timeoutMs":900000}}
+{
+	"check": {
+		"image": "slot",
+		"paths": [],
+		"argv": ["sh", "-ec", "bun run check"],
+		"timeoutMs": 900000
+	}
+}
