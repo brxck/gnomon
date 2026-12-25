@@ -17,6 +17,8 @@ export const capabilities = z
 		kelvin: range,
 		colourModes: z.array(z.enum(["ct", "xy", "hs", "brightness"])).nonempty(),
 		ctVia: ctVia.optional(),
+		redderWhites: z.boolean().optional(),
+		extendWhite: z.boolean().optional(),
 		miredStep: z.number().positive(),
 		brightnessStep: z.number().positive(),
 		execute_if_off: z.boolean().default(false),
@@ -30,6 +32,11 @@ export const capabilities = z
 		path: ["kelvin"],
 		message: "ctVia xy requires a minimum of 1667 K",
 	});
+export const whiteOptions = z.strictObject({
+	redderWhites: z.boolean().optional(),
+	extendWhite: z.boolean().optional(),
+});
+export type WhiteOptions = z.infer<typeof whiteOptions>;
 export type Caps = z.infer<typeof capabilities>;
 const map = <T extends z.ZodType>(schema: T) => z.record(id, schema);
 const power = z.union([z.boolean(), z.literal("toggle")]);

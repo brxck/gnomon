@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { calibrated } from "../core";
+import { whiteRange } from "../core/xy";
 // Development server: the real controller and status page, driven by the
 // in-memory simulated house in real time. All names are fictional.
 //
@@ -204,7 +205,7 @@ for (const [id, spec] of Object.entries(day)) {
 		const on = spec.on.some(([a, b]) => m >= a && m < b);
 		const held = !!spec.hold && m >= spec.hold[0] && m < spec.hold[1];
 		const t = target(s.profile, m, s.sun);
-		const k = calibrated(t.kelvin, s.cctOffsetK, s.caps.kelvin);
+		const k = calibrated(t.kelvin, s.cctOffsetK, whiteRange(s.caps));
 		const brightnessPct = held
 			? id === "Desk lamp"
 				? 40

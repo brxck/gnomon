@@ -3,6 +3,7 @@
 import type { Signal } from "@preact/signals";
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { whiteRange } from "../../core/xy";
 import type { Calibrator } from "./calibrate";
 import { lastSent } from "./calibrate";
 import {
@@ -294,7 +295,7 @@ function Calibration(p: {
 			</section>
 		);
 	const off = cal.offset(l);
-	const range = l.caps.kelvin;
+	const range = whiteRange(l.caps);
 	const curve = l.target.kelvin;
 	const held = l.holds.find((h) => h.axis === "kelvin")?.value;
 	const gets = held ?? calibrated(curve, off, range);
@@ -415,13 +416,36 @@ export function WhiteVia(p: { store: Store; cal: Calibrator; l: Light }) {
 	if (!canWhiteViaColour(l)) return null;
 	const on = cal.whiteOn(l);
 	const w = cal.white(l.id).value;
+	const extend = l.caps.extendWhite ?? false;
+	const toggle = (
+		name: string,
+		hint: string,
+		checked: boolean,
+		options: import("../../core/config").WhiteOptions,
+	) => (
+		<button
+			type="button"
+			role="switch"
+			aria-checked={checked}
+			disabled={p.store.offline.value || w.phase === "sending"}
+			onClick={() => cal.setWhite(l.id, on ? "xy" : "ct", options)}
+		>
+			<span class="mi">
+				<b>{name}</b>
+				<span>{hint}</span>
+			</span>
+			<span class={`box${checked ? " on" : ""}`} aria-hidden="true">
+				{checked ? <Icon k="check" /> : null}
+			</span>
+		</button>
+	);
 	return (
 		<div class="via">
 			<button
 				type="button"
 				role="switch"
 				aria-checked={on}
-				disabled={p.store.offline.value}
+				disabled={p.store.offline.value || w.phase === "sending"}
 				onClick={() => cal.setWhite(l.id, on ? "ct" : "xy")}
 			>
 				<span class="mi">
@@ -432,6 +456,21 @@ export function WhiteVia(p: { store: Store; cal: Calibrator; l: Light }) {
 					{on ? <Icon k="check" /> : null}
 				</span>
 			</button>
+			{!on &&
+				l.caps.colourModes.includes("ct") &&
+				toggle(
+					"Extend white range",
+					"Use colour beyond native limits",
+					extend,
+					{ extendWhite: !extend },
+				)}
+			{(on || extend) &&
+				toggle(
+					"Redder whites",
+					"Below 3,000 K in colour mode",
+					l.caps.redderWhites ?? true,
+					{ redderWhites: !(l.caps.redderWhites ?? true) },
+				)}
 			{w.phase === "error" ? (
 				<p class="live" aria-live="polite">
 					<Icon k="bad" />
@@ -569,14 +608,14 @@ function LightSheet(p: {
 	const offsetK = p.cal.offset(l);
 	const gets =
 		l.holds.find((h) => h.axis === "kelvin")?.value ??
-		calibrated(l.target.kelvin, offsetK, l.caps.kelvin);
+		calibrated(l.target.kelvin, offsetK, whiteRange(l.caps));
 	const peers = (
 		p.store.layout.value.find((r) => r.id === l.room)?.lights ?? []
 	).filter((id) => {
 		const x = p.store.lights.get(id)?.peek();
 		return x && hasColour(x);
 	}).length;
-	const [low, high] = l.caps.kelvin;
+	const [low, high] = whiteRange(l.caps);
 	return (
 		<>
 			<Head
@@ -623,7 +662,7 @@ function MatchRow(p: { store: Store; cal: Calibrator; id: string }) {
 	const on = l.available && !!l.reported?.on;
 	const gets =
 		l.holds.find((h) => h.axis === "kelvin")?.value ??
-		calibrated(l.target.kelvin, off, l.caps.kelvin);
+		calibrated(l.target.kelvin, off, whiteRange(l.caps));
 	const disabled = !on || p.store.offline.value;
 	return (
 		<li class={on ? "mrow" : "mrow dim"}>

@@ -1,5 +1,6 @@
 import { clamp, type Profile, type Sun, target, type Values } from "../curve";
-import type { Caps, CtVia } from "./config";
+import type { Caps, CtVia, WhiteOptions } from "./config";
+import { extendsWhite, useXy, whiteRange } from "./xy";
 export const axes = ["brightnessPct", "kelvin"] as const;
 type Axis = keyof Values;
 type Patch = { [K in Axis]?: number | undefined };
@@ -23,7 +24,7 @@ export function calibrated(
 export type Event =
 	| { type: "calibrate"; cctOffsetK: number }
 	// Send white as colour temperature or as xy from now on.
-	| { type: "via"; ctVia: CtVia }
+	| { type: "via"; ctVia: CtVia; options?: WhiteOptions }
 	| { type: "tick"; minute: number; sun: Sun }
 	// A new curve or hold length from a settings change. Holds already
 	// running keep their end time.
@@ -45,6 +46,7 @@ export type Event =
 export type State = {
 	cctOffsetK: number;
 	caps: Caps;
+	sentXy?: boolean;
 	profile: Profile;
 	minute: number;
 	sun: Sun;
@@ -86,7 +88,7 @@ export function initial(
 	holdTtlMs = 43200000,
 ): State {
 	const desired = target(profile, minute, sun);
-	desired.kelvin = calibrated(desired.kelvin, cctOffsetK, caps.kelvin);
+	desired.kelvin = calibrated(desired.kelvin, cctOffsetK, whiteRange(caps));
 	return {
 		profile,
 		caps,
@@ -112,7 +114,7 @@ export function close(c: Caps, a: Axis, x: number | undefined, y: number) {
 	);
 }
 function manualColour(c: Caps, prior: Report | undefined, next: Report) {
-	if (c.ctVia === "xy" && next.mode === "xy")
+	if ((c.ctVia === "xy" || extendsWhite(c)) && next.mode === "xy")
 		return next.offLocus && !prior?.offLocus;
 	return (
 		(next.mode === "xy" || next.mode === "hs") && prior?.mode !== next.mode
@@ -121,7 +123,7 @@ function manualColour(c: Caps, prior: Report | undefined, next: Report) {
 // A new offset or white mode re-sends the colour target straight away.
 const resends = (e: Event) => e.type === "calibrate" || e.type === "via";
 const capsAfter = (caps: Caps, e: Event): Caps =>
-	e.type === "via" ? { ...caps, ctVia: e.ctVia } : caps;
+	e.type === "via" ? { ...caps, ...e.options, ctVia: e.ctVia } : caps;
 function wakePower(s: State, start?: boolean): Command | undefined {
 	const c = s.caps;
 	if (start && !s.stopping && !s.confirmed?.on) {
@@ -144,6 +146,7 @@ function overridesAfter(previous: State, e: Event) {
 	return e.type === "remote" && e.power ? {} : { ...previous.overrides };
 }
 function recordSent(s: State, cmd: Command, now: number) {
+	if (cmd.kelvin !== undefined) s.sentXy = useXy(s.caps, cmd.kelvin, s.sentXy);
 	const until = now + cmd.transition + s.caps.reportLatencyMs + graceMs;
 	// Power-only commands can also produce intermediate brightness reports.
 	if (cmd.user && cmd.power !== undefined)
@@ -308,7 +311,7 @@ export function reduce(
 	s.desired.kelvin = calibrated(
 		s.desired.kelvin,
 		colourOffset(s, manual),
-		c.kelvin,
+		whiteRange(c),
 	);
 	if (!s.available) return done("unavailable");
 	if (user) return done("remote", user);

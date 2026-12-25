@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CtVia } from "../src/core/config";
+import { kelvinToXy, xyToKelvin } from "../src/core/xy";
 import { serve } from "../src/service/http";
 import { read } from "../src/service/offline";
 import {
@@ -14,6 +15,25 @@ import { createCalibrator } from "../src/service/ui/calibrate";
 import { canWhiteViaColour, type Light } from "../src/service/ui/format";
 import { WhiteVia } from "../src/service/ui/sheet";
 import { createStore } from "../src/service/ui/store";
+
+test("Kim xy and red bias below 3000 K", () => {
+	for (const [k, x, y, shift] of [
+		[1667, 0.564638305, 0.402887143, 0.03],
+		[2000, 0.526902588, 0.413264885, 0.03],
+		[2700, 0.459313952, 0.410660249, 0.009],
+		[4000, 0.380528283, 0.376733531, 0],
+		[6500, 0.313494108, 0.323662539, 0],
+	] as const) {
+		const plain = kelvinToXy(k, false);
+		expect(plain.x).toBeCloseTo(x, 8);
+		expect(plain.y).toBeCloseTo(y, 8);
+		const biased = kelvinToXy(k);
+		expect(biased.x).toBeCloseTo(x + shift, 8);
+		expect(biased.y).toBeCloseTo(y - shift, 8);
+		expect(xyToKelvin(biased)).toBeCloseTo(k, 1);
+		expect(xyToKelvin(plain, false)).toBeCloseTo(k, 1);
+	}
+});
 
 const sample = read(await Bun.file("examples/day.jsonl").text());
 // The sample lamp as a colour bulb, with config's white mode given.
@@ -57,6 +77,57 @@ function sent(h: Header, input?: Input) {
 	settle();
 	return { c, out };
 }
+
+test("extended whites cross both limits with hysteresis and wait for fades", () => {
+	const h = header();
+	const lamp = h.config.lights["Lamp"];
+	if (!lamp) throw Error("missing Lamp");
+	lamp.capabilities.kelvin = [2300, 4500];
+	lamp.capabilities.extendWhite = true;
+	const out: unknown[] = [];
+	const { c, run } = session(h, (topic, value) => {
+		if (topic === "zigbee2mqtt/Lamp/set") out.push(value);
+	});
+	let at = h.at;
+	run(at, {
+		type: "mqtt",
+		topic: "zigbee2mqtt/Lamp",
+		value: { state: "ON", color_mode: "ct", color_temp: 250 },
+		retained: false,
+	});
+	const send = (k: number, delay = 1000) => {
+		at += delay;
+		run(at, { type: "flush" });
+		const state = c.states.get("Lamp");
+		if (!state) throw Error("missing Lamp");
+		out.length = 0;
+		c.pass("Lamp", {
+			type: "config",
+			profile: { ...state.profile, kelvin: [k, k] },
+			holdTtlMs: state.holdTtlMs,
+		});
+		at += 100;
+		run(at, { type: "flush" });
+		return out.at(-1);
+	};
+	at += 100;
+	run(at, { type: "flush" });
+	expect(send(2000)).toMatchObject({ color: kelvinToXy(2000) });
+	expect(send(2700, 100)).toBeUndefined();
+	expect(send(2320)).toMatchObject({ color: kelvinToXy(2320) });
+	expect(send(2400)).toMatchObject({ color_temp: 417 });
+	expect(send(4600)).toMatchObject({ color: kelvinToXy(4600) });
+	expect(send(4480)).toMatchObject({ color: kelvinToXy(4480) });
+	expect(send(4300)).toMatchObject({ color_temp: 233 });
+});
+test("ct-only lights keep their native limits", () => {
+	const h = header(["ct"]);
+	const lamp = h.config.lights["Lamp"];
+	if (!lamp) throw Error("missing Lamp");
+	lamp.capabilities.kelvin = [2700, 4500];
+	lamp.capabilities.extendWhite = true;
+	expect(sent(h).c.states.get("Lamp")?.desired.kelvin).toBe(2700);
+});
 
 test("the saved white mode overrides config's and re-sends at once", () => {
 	// Config says colour temperature; the saved choice says xy.
@@ -119,7 +190,12 @@ test("the white mode round-trips through the API and survives a restart", async 
 		expect((await put({ light: "Lamp", ctVia: "xy" }, "bad")).status).toBe(401);
 		expect((await put({ light: "Lamp", ctVia: "rgb" })).status).toBe(400);
 		expect((await put({ light: "Other", ctVia: "xy" })).status).toBe(404);
-		const on = await put({ light: "Lamp", ctVia: "xy" });
+		const on = await put({
+			light: "Lamp",
+			ctVia: "xy",
+			redderWhites: false,
+			extendWhite: true,
+		});
 		expect(on.status).toBe(200);
 		expect(await on.json()).toMatchObject({
 			caps: { ctVia: "xy" },
@@ -133,6 +209,10 @@ test("the white mode round-trips through the API and survives a restart", async 
 				"Lamp"
 			]?.caps.ctVia,
 		).toBe("xy");
+		expect(next.c.states.get("Lamp")?.caps).toMatchObject({
+			redderWhites: false,
+			extendWhite: true,
+		});
 		const off = await put({ light: "Lamp", ctVia: "ct" });
 		expect((await off.json()).caps.ctVia).toBe("ct");
 		expect(JSON.parse(serialize(c)).vias).toBeUndefined();
