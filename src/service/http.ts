@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ctVia } from "../core/config";
+import { ctVia, whiteOptions } from "../core/config";
 import { edit } from "../core/wake";
 import { configApi } from "./config-api";
 import type { Controller } from "./controller";
@@ -16,7 +16,7 @@ const calibration = z.strictObject({
 		.multipleOf(25)
 		.transform((k) => Math.max(-1000, Math.min(1000, k))),
 });
-const whiteVia = z.strictObject({ light: z.string().min(1), ctVia });
+const whiteVia = whiteOptions.extend({ light: z.string().min(1), ctVia });
 const encode = new TextEncoder();
 function encodeEvent<K extends keyof Events>(key: K, data: Events[K]) {
 	return encode.encode(`event: ${key}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -144,10 +144,11 @@ export async function serve(
 	function white(body: unknown) {
 		const result = whiteVia.safeParse(body);
 		if (!result.success) return error(400);
-		const { light: id, ctVia: via } = result.data;
+		const { light: id, ctVia: via, ...choices } = result.data;
 		if (!c.states.has(id)) return error(404);
 		if (!c.canVia(id, via)) return error(400);
-		dispatch({ type: "via", light: id, ctVia: via });
+		if (Object.keys(choices).length && !c.canVia(id, "xy")) return error(400);
+		dispatch({ type: "via", light: id, ctVia: via, options: choices });
 		return Response.json(read().lights[id]);
 	}
 	function putMode(body: unknown) {

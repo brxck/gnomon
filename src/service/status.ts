@@ -2,6 +2,7 @@ import { z } from "zod";
 import { axes, type State } from "../core";
 import { capabilities, ctVia } from "../core/config";
 import { run, wake } from "../core/wake";
+import { whiteRange } from "../core/xy";
 import { position, profile, type Sun, target, times, values } from "../curve";
 import type { Controller } from "./controller";
 import { lightHistory } from "./history";
@@ -325,7 +326,7 @@ export function snapshot(
 			// The Curve column: brightness without the hold, and the colour
 			// for that brightness before calibration.
 			const plain = target(s.profile, s.minute, s.sun, s.sleep);
-			const [low, high] = s.caps.kelvin;
+			const [low, high] = whiteRange(s.caps);
 			const reciprocal =
 				1 / raw.kelvin + (1 / (2700 + s.cctOffsetK) - 1 / 2700);
 			return [

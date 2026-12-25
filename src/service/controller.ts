@@ -1,8 +1,14 @@
 import { type Command, type Event, initial, reduce, type State } from "../core";
-import { type Caps, type Config, type CtVia, xyWhite } from "../core/config";
+import {
+	type Caps,
+	type Config,
+	type CtVia,
+	type WhiteOptions,
+	xyWhite,
+} from "../core/config";
 import { Bucket, Queue } from "../core/queue";
 import { minute as ms, ramp, type Settings, time } from "../core/wake";
-import { kelvinToXy, xyToKelvin } from "../core/xy";
+import { extendsWhite, kelvinToXy, useXy, xyToKelvin } from "../core/xy";
 import { clamp, type Sun, target, type Values } from "../curve";
 import { History } from "./history";
 import { logger } from "./logger";
@@ -22,7 +28,12 @@ function decode(p: Record<string, unknown>) {
 function reading(p: Record<string, unknown>, caps?: Caps) {
 	const v = decode(p),
 		color = p["color"];
-	if (caps?.ctVia !== "xy" || p["color_mode"] !== "xy") return v;
+	if (
+		!caps ||
+		(caps.ctVia !== "xy" && !extendsWhite(caps)) ||
+		p["color_mode"] !== "xy"
+	)
+		return v;
 	delete v.kelvin;
 	if (
 		color &&
@@ -32,12 +43,13 @@ function reading(p: Record<string, unknown>, caps?: Caps) {
 		typeof color.x === "number" &&
 		typeof color.y === "number"
 	) {
-		const kelvin = xyToKelvin({ x: color.x, y: color.y });
+		const kelvin = xyToKelvin({ x: color.x, y: color.y }, caps.redderWhites);
 		return { ...v, kelvin, offLocus: kelvin === undefined };
 	}
 	return v;
 }
-function encode(c: Command, caps?: Caps) {
+function encode(c: Command, state?: State) {
+	const caps = state?.caps;
 	return {
 		...(c.power !== undefined
 			? { state: c.power ? "ON" : "OFF" }
@@ -49,8 +61,13 @@ function encode(c: Command, caps?: Caps) {
 			: {}),
 		...(c.stage ? { color_options: { execute_if_off: true } } : {}),
 		...(c.kelvin
-			? caps?.ctVia === "xy"
-				? { color: kelvinToXy(clamp(c.kelvin, ...caps.kelvin)) }
+			? caps && useXy(caps, c.kelvin, state?.sentXy)
+				? {
+						color: kelvinToXy(
+							extendsWhite(caps) ? c.kelvin : clamp(c.kelvin, ...caps.kelvin),
+							caps.redderWhites,
+						),
+					}
 				: { color_temp: Math.round(1e6 / c.kelvin) }
 			: {}),
 		transition: c.transition / 1000,
@@ -96,7 +113,7 @@ export class Controller {
 			}
 			this.publish(
 				`${root + id}/set`,
-				s ? encode(command, s.caps) : { state: on ? "ON" : "OFF" },
+				s ? encode(command, s) : { state: on ? "ON" : "OFF" },
 			);
 		});
 	}
@@ -154,6 +171,7 @@ export class Controller {
 	states = new Map<string, State>();
 	offsets = new Map<string, number>();
 	// White via colour, where the page set it apart from config.
+	whiteOverrides = new Map<string, WhiteOptions>();
 	vias = new Map<string, CtVia>();
 	queues = new Map<string, Queue>();
 	switches = new Map<string, boolean>([
@@ -431,12 +449,19 @@ export class Controller {
 	}
 	// White via colour from the page. Config's choice is the default, and
 	// only a different one is saved. The colour target is re-sent at once.
-	whiteVia(id: string, via: CtVia) {
+	whiteVia(id: string, via: CtVia, options: WhiteOptions = {}) {
 		const l = this.config.lights[id];
 		if (!l || !this.canVia(id, via)) return;
 		if (via === (l.capabilities.ctVia ?? "ct")) this.vias.delete(id);
 		else this.vias.set(id, via);
-		this.pass(id, { type: "via", ctVia: via });
+		const overrides = { ...this.whiteOverrides.get(id), ...options };
+		if (overrides.redderWhites === (l.capabilities.redderWhites ?? true))
+			delete overrides.redderWhites;
+		if (overrides.extendWhite === (l.capabilities.extendWhite ?? false))
+			delete overrides.extendWhite;
+		if (Object.keys(overrides).length) this.whiteOverrides.set(id, overrides);
+		else this.whiteOverrides.delete(id);
+		this.pass(id, { type: "via", ctVia: via, options });
 	}
 	// A settings change from the UI, like a reload. Lights, rooms and groups
 	// come from config.json alone, so only profiles, the hold length and
@@ -830,11 +855,11 @@ export class Controller {
 			const item = q.pop(now);
 			if (!item) continue;
 			const { id, command } = item;
-			const caps = this.states.get(id)?.caps;
+			const sender = this.states.get(id);
 			const compatible = (member: string) =>
 				!command.kelvin ||
-				JSON.stringify(encode(command, caps)) ===
-					JSON.stringify(encode(command, this.states.get(member)?.caps));
+				JSON.stringify(encode(command, sender)) ===
+					JSON.stringify(encode(command, this.states.get(member)));
 			let topic = id,
 				members = [id];
 			if (command.user && command.power !== undefined) {
@@ -873,7 +898,7 @@ export class Controller {
 					members = group.lights;
 				}
 			}
-			this.publish(`${root + topic}/set`, encode(command, caps));
+			this.publish(`${root + topic}/set`, encode(command, sender));
 			for (const member of members) {
 				q.update(member);
 				this.pass(member, { type: "sent", command });

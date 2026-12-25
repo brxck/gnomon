@@ -192,6 +192,17 @@ kelvin range (minimum 1667 K). The default is native `"ct"`. Calibration
 and history stay in kelvin. A reported colour far from the white curve
 triggers the usual manual colour hold.
 
+Two more per-light capabilities control colour output:
+
+- `redderWhites` defaults to true. Below 3000 K the xy shift grows linearly
+  to (+0.03, −0.03) at 2000 K and stays there down to 1667 K. Set it to
+  false for the unmodified Planckian curve. Native CT is unchanged.
+- `extendWhite` defaults to false. Enable it on CT + xy lights to use xy
+  beyond the native `kelvin` limits, down to 1667 K and up to 10000 K.
+  Keep the native limits in config. After calibration, the target must
+  return 50 K inside the range (at most a quarter of its width) to
+  switch back to CT. Always-on White via colour takes precedence.
+
 The light sheet's White via colour switch sets the same thing at runtime,
 for lights with `"xy"` in `colourModes` and a minimum of at least 1667 K.
 Config's `ctVia` is the default. A different choice is saved in the state
@@ -247,7 +258,7 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
 - `PUT /api/calibration` and the legacy `/calibration` accept 25 K steps,
   capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config value.
 - `PUT /api/white` takes `{"light":"Lamp","ctVia":"xy"}` or `"ct"` and
-  answers with the light record. `caps.ctVia` is the mode in use and
+  accepts optional booleans `redderWhites` and `extendWhite`. It returns the light record. `caps.ctVia` is the mode in use and
   `ctViaConfig` is config's. `"xy"` is refused for lights that can't take it.
 - `/api/config` reads and edits the settings saved from the page (see
   [Settings from the page](#settings-from-the-page)). `GET /api/config`

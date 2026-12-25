@@ -3,6 +3,7 @@
 // at the scrubbed time, and the profile's settings, editable in place.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { whiteRange } from "../../core/xy";
 import type { Profile } from "../../curve";
 import type { Events } from "../status";
 import { configView, loadConfig } from "./config";
@@ -390,7 +391,7 @@ function Calibrated(p: { lights: LightView[]; at: number; v: Point }) {
 				</thead>
 				<tbody>
 					{p.lights.map((l) => {
-						const k = calibrated(p.v.kelvin, l.cctOffsetK, l.caps.kelvin);
+						const k = calibrated(p.v.kelvin, l.cctOffsetK, whiteRange(l.caps));
 						return (
 							<tr key={l.id}>
 								<td>{l.id}</td>

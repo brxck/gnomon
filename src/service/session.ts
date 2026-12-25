@@ -10,7 +10,14 @@ import {
 } from "node:fs";
 import { z } from "zod";
 import type { Command, State } from "../core";
-import { type Config, type CtVia, ctVia, offsetK } from "../core/config";
+import {
+	type Config,
+	type CtVia,
+	ctVia,
+	offsetK,
+	type WhiteOptions,
+	whiteOptions,
+} from "../core/config";
 import { type Settings, settings } from "../core/wake";
 import type { Sun, Values } from "../curve";
 import { Controller } from "./controller";
@@ -30,6 +37,7 @@ const snapshot = z.object({
 	version: z.literal(1).optional(),
 	offsets: z.record(z.string(), offsetK).optional(),
 	// White via colour, where the page set it apart from config.
+	whiteOverrides: z.record(z.string(), whiteOptions).optional(),
 	vias: z.record(z.string(), ctVia).optional(),
 	switches: z.record(z.string(), z.boolean()),
 	// Room modes (house under "") and when each started.
@@ -118,6 +126,12 @@ export function restore(c: Controller, saved: Snapshot) {
 			s.cctOffsetK = offset;
 		}
 		restoreVia(c, id, remaining.vias?.[key]);
+		const options = remaining.whiteOverrides?.[key];
+		if (options && s.caps.colourModes.includes("xy")) {
+			c.whiteOverrides.set(id, options);
+			s.caps = { ...s.caps, ...options };
+		}
+		delete remaining.whiteOverrides?.[key];
 		for (const axis of ["brightnessPct", "kelvin"] as const) {
 			const h = remaining.lights[key]?.[axis];
 			if (h && s.confirmed?.on !== false && !s.overrides[axis])
@@ -152,12 +166,17 @@ export function serialize(c: Controller, history = true, overlay?: unknown) {
 	const unresolved = pending.get(c);
 	const lights = new Map(Object.entries(unresolved?.lights ?? {}));
 	const offsets = new Map(Object.entries(unresolved?.offsets ?? {}));
+	const whiteOverrides = new Map(
+		Object.entries(unresolved?.whiteOverrides ?? {}),
+	);
 	const vias = new Map(Object.entries(unresolved?.vias ?? {}));
 	for (const [id, state] of c.states) {
 		const key = c.addresses.get(id) ?? id;
 		lights.set(key, state.overrides);
 		const offset = c.offsets.get(id);
 		if (offset !== undefined) offsets.set(key, offset);
+		const options = c.whiteOverrides.get(id);
+		if (options) whiteOverrides.set(key, options);
 		const via = c.vias.get(id);
 		if (via !== undefined) vias.set(key, via);
 	}
@@ -165,6 +184,9 @@ export function serialize(c: Controller, history = true, overlay?: unknown) {
 		version: 1,
 		wakes: c.wakes.size ? Object.fromEntries(c.wakes) : undefined,
 		offsets: offsets.size ? Object.fromEntries(offsets) : undefined,
+		whiteOverrides: whiteOverrides.size
+			? Object.fromEntries(whiteOverrides)
+			: undefined,
 		vias: vias.size ? Object.fromEntries(vias) : undefined,
 		switches: Object.fromEntries(c.switches),
 		modes: Object.fromEntries(c.modes),
@@ -184,7 +206,7 @@ export type Header = {
 export type Input =
 	| { type: "wake"; room: string; changes: Settings["changes"] }
 	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
-	| { type: "via"; light: string; ctVia: CtVia }
+	| { type: "via"; light: string; ctVia: CtVia; options?: WhiteOptions }
 	// Settings changed in the UI: the merged config to use from now on.
 	| { type: "config"; config: Config }
 	| {
@@ -245,7 +267,8 @@ export function session(
 			else if (input.type === "wake") c.setWake(input.room, input.changes);
 			else if (input.type === "mode") c.mode(input.mode, input.room);
 			else if (input.type === "calibrate") calibrate(input);
-			else if (input.type === "via") c.whiteVia(input.light, input.ctVia);
+			else if (input.type === "via")
+				c.whiteVia(input.light, input.ctVia, input.options);
 			else if (input.type === "config") c.reconfigure(input.config);
 			else c.flush();
 			return { at, input, decisions };

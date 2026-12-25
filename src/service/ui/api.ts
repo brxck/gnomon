@@ -80,4 +80,6 @@ export const resetCalibration = (light: string): Promise<Events["light"]> =>
 export const setWhiteVia = (
 	light: string,
 	ctVia: "ct" | "xy",
-): Promise<Events["light"]> => send("PUT", "/api/white", { light, ctVia });
+	options?: import("../../core/config").WhiteOptions,
+): Promise<Events["light"]> =>
+	send("PUT", "/api/white", { light, ctVia, ...options });

@@ -128,11 +128,15 @@ export function createCalibrator(store: Store) {
 		whiteOn(l: Light) {
 			return (white(l.id).value.want ?? l.caps.ctVia ?? "ct") === "xy";
 		},
-		async setWhite(id: string, value: CtVia) {
+		async setWhite(
+			id: string,
+			value: CtVia,
+			options?: import("../../core/config").WhiteOptions,
+		) {
 			const w = white(id);
 			w.value = { want: value, phase: "sending", error: "" };
 			try {
-				const result = await setWhiteVia(id, value);
+				const result = await setWhiteVia(id, value, options);
 				const light = store.lights.get(id);
 				if (light) light.value = result;
 				// A newer choice is still on its way; leave it sending.
