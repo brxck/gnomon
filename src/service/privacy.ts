@@ -65,6 +65,7 @@ export function privacy() {
 		if (i.type === "mode" && i.room) i.room = hash(i.room);
 		if (i.type === "config") config(i.config);
 		if ("light" in i) i.light = hash(i.light);
+		if (i.type === "preview") i.lights = i.lights.map(hash);
 	}
 	return {
 		header(source: Header) {
@@ -88,6 +89,8 @@ export function privacy() {
 			if (h.saved.calibrations)
 				h.saved.calibrations = keys(h.saved.calibrations);
 			if (h.saved.vias) h.saved.vias = keys(h.saved.vias);
+			if (h.saved.whiteOverrides)
+				h.saved.whiteOverrides = keys(h.saved.whiteOverrides);
 			h.saved.lights = keys(h.saved.lights);
 			for (const l of Object.values(h.saved.lights))
 				for (const hold of [l.brightnessPct, l.kelvin])

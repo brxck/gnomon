@@ -2,7 +2,7 @@
 
 Gnomon runs on Bun and controls Zigbee2MQTT lights over MQTT. It adjusts
 colour temperature with the height of the sun and brightness with the
-room’s schedule. A manual change holds just that setting, so changing
+roomâs schedule. A manual change holds just that setting, so changing
 brightness can leave colour on the curve. Curve updates omit power.
 
 ## Followers and schedules
@@ -28,7 +28,7 @@ values. Give each device one rule and keep it outside its source group.
 
 A follower switches on with the first group member and off when all are off.
 Remote power commands act immediately. Reports cover other sources including
-wakes. A light uses the first member’s profile with its own calibration.
+wakes. A light uses the first memberâs profile with its own calibration.
 `mode` defaults to `both`. Choose `onOnly` or `offOnly` for one direction.
 `onDelayMs` and `offDelayMs` default to zero milliseconds. An opposite edge
 cancels a pending switch. Manual power changes last until the next group edge.
@@ -45,9 +45,9 @@ are off again, Gnomon reapplies the current window.
 
 Choose a named profile for each room. An empty profile uses these defaults.
 
-- Colour moves smoothly from 2200 K at −6° elevation to 5500 K at 45°.
+- Colour moves smoothly from 2200 K at â6Â° elevation to 5500 K at 45Â°.
   Set `kelvin` to a pair of limits and `fullDayElevation` to a positive
-  angle up to 90°. Low winter sun can keep a room warmer all day.
+  angle up to 90Â°. Low winter sun can keep a room warmer all day.
 - Brightness rises from `eveningPct` (20%) to full over 90 minutes after
   sunrise. It eases back down over `dimMinutes` (180) ending at `bedtime`
   (1380 local minutes, or 23:00). Enable `warmOnDim` to warm the colour
@@ -56,7 +56,7 @@ Choose a named profile for each room. An empty profile uses these defaults.
   applying `earliest` and `latest` in local minutes. Moving a crossing
   stretches the solar schedule on either side while keeping noon fixed.
   During polar day or night colour follows elevation directly.
-  Fixed schedules use a sine arc peaking at 45° halfway between events.
+  Fixed schedules use a sine arc peaking at 45Â° halfway between events.
 - Set `day` to `{"mode": "fixed", "sunrise": 420, "sunset": 1140}` for the
   same day every day, whatever the date or place. `sunrise` and `sunset`
   are local minutes (07:00 and 19:00 by default) at least an hour apart.
@@ -122,7 +122,7 @@ Group lists must match the actual Z2M groups.
 
 ### Remote buttons
 
-Settings → Remotes shows **Fade on**, **Fade off** and **Fade on changes**
+Settings â Remotes shows **Fade on**, **Fade off** and **Fade on changes**
 in seconds. In config.json, use whole milliseconds (zero is instant).
 The top-level `remoteFades` below shows the defaults and one optional
 override for a fictional remote.
@@ -195,7 +195,7 @@ triggers the usual manual colour hold.
 Two more per-light capabilities control colour output:
 
 - `redderWhites` defaults to true. Below 3000 K the xy shift grows linearly
-  to (+0.03, −0.03) at 2000 K and stays there down to 1667 K. Set it to
+  to (+0.03, â0.03) at 2000 K and stays there down to 1667 K. Set it to
   false for the unmodified Planckian curve. Native CT is unchanged.
 - `extendWhite` defaults to false. Enable it on CT + xy lights to use xy
   beyond the native `kelvin` limits, down to 1667 K and up to 10000 K.
@@ -220,7 +220,7 @@ Open `http://127.0.0.1:8080/` for the live status page: the curve now and
 what's coming up, a card per room with its mode and lights, and recent
 events. Tap a light for its sheet: curve and light values, any hold and
 who set it, and colour calibration with Warmer and Cooler steps at the
-anchor nearest the curve. A room's mode menu has Match colours…, which
+anchor nearest the curve. A room's mode menu has Match coloursâ¦, which
 lists the room's lights side by side with their corrections. Sheets have their own links, `#/status/light/Lamp` and
 `#/status/match/zone`. It updates over the event stream below, and a banner shows when
 the stream or the MQTT broker is down. Changing a mode needs the token if
@@ -256,8 +256,8 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
 - `PUT /api/mode` takes JSON like `{"room":"zone","mode":"sleep"}`. Omit room
   to set every room. Modes are `following`, `sleep` and `paused`.
 - `PUT /api/calibration` takes `{"light":"Lamp","atK":2200,"warmthK":-50}`,
-  with optional `tint` (whole steps, ±20) and `levelPct` (50–100):
-  the correction at one of the light's `anchorsK`, capped at ±1,000 K. The
+  with optional `tint` (whole steps, Â±20) and `levelPct` (50â100):
+  the correction at one of the light's `anchorsK`, capped at Â±1,000 K. The
   first edit fills the light's other anchors from its current blend. A
   result that would make a warmer target come out cooler is refused with
   422 and the reason. The older `{"light":"Lamp","cctOffsetK":-150}` (25 K
@@ -265,6 +265,14 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   `DELETE /api/calibration/Lamp` restores the config value. Lights carry
   `calibration`, config's `calibrationConfig`, their `anchorsK` and
   `correctionNow`, the warmth, tint and level at the current target.
+- `PUT /api/preview` takes `{"room":"zone","kelvin":2200}` or
+  `{"light":"Lamp","kelvin":2200}` and shows that temperature, calibrated,
+  on the room's colour lights that are on (or the one light), at
+  `calibration.previewPct` for `calibration.previewMinutes`.
+  `{"room":"zone","stop":true}` sends them back to the curve. It returns
+  the affected light records, which carry `preview` (`kelvin` and `until`)
+  while it lasts. The house record has `calibration` with the anchors and
+  preview settings.
 - `PUT /api/white` takes `{"light":"Lamp","ctVia":"xy"}` or `"ct"` and
   accepts optional booleans `redderWhites` and `extendWhite`. It returns the light record. `caps.ctVia` is the mode in use and
   `ctViaConfig` is config's. `"xy"` is refused for lights that can't take it.
@@ -333,7 +341,7 @@ groups: Day, Colour, Evening, Sunrise, Sunset and Sleep. Day switches
 between Real sun and Fixed times; Fixed times shows its own Sunrise and
 Sunset and hides the Sunrise and Sunset groups. The Status page's horizon
 and Sun row then show the fixed day of the house's main profile. Numbers and times step
-with − and +, within the schema's limits; times step by 15 minutes, in
+with â and +, within the schema's limits; times step by 15 minutes, in
 24-hour time. A dot after a setting's name means it differs from
 config.json, or from the schema defaults for a profile made on the page.
 The line under it gives that value, and Reset puts it back.
@@ -347,7 +355,7 @@ page with a draft asks first. If a sunrise's or sunset's Not before ends up
 later than its Not after, the rows turn amber and Save waits until it's
 fixed.
 
-The `⋯` button next to the profile picker makes a new profile (from the
+The `â¯` button next to the profile picker makes a new profile (from the
 defaults or a copy of one), duplicates, renames or deletes the picked one.
 Names are lower case letters, numbers and dashes. Renaming moves every room
 on the profile with it. A profile can't be deleted while a room uses it:
@@ -357,7 +365,7 @@ give those rooms another profile first.
 
 A room's menu on Status (its mode button) has a Profile section: each
 profile with its colour range and bedtime, "config.json" on the room's
-configured one, and Edit profiles…, which opens the Curve page. Picking one
+configured one, and Edit profilesâ¦, which opens the Curve page. Picking one
 applies at once. Recent notes it ("Bedroom now uses the reading profile",
 with what it was and where the lights are going), and the room's sub line
 names its profile, with the dot when it isn't config.json's.
@@ -498,7 +506,7 @@ comes out cooler.
 
 A point can also carry `tint` and `levelPct`, blended the same way:
 
-- `tint` (−20 to +20, default 0) moves white across the locus in steps of
+- `tint` (â20 to +20, default 0) moves white across the locus in steps of
   0.001 Duv in CIE 1960 uv. Positive is greener, negative more magenta.
   Colour temperature carries no tint, so it reaches the light only while
   it sends white as xy (White via colour, or the extended band).
@@ -516,7 +524,7 @@ off the curve and still held.
 offers corrections. Anchors outside a light's range move to its ends, and
 repeats merge. Stored points stay where they are if the anchors change.
 
-`cctOffsetK` still works and means the one point at 2,700 K: **−150**
+`cctOffsetK` still works and means the one point at 2,700 K: **â150**
 asks for 2,550 K at 2,700 K and the same mired shift everywhere. Setting
 both on one light is an error. Different calibrations split automatic
 group sends. Manual colour holds remain absolute.
@@ -535,6 +543,28 @@ Runtime values persist in the state file under `calibrations`, by device
 address, and take precedence over config. A state file from an older
 version, with `offsets`, is read as one-point calibrations and written back
 in the new shape.
+
+#### Matching colours at the anchors
+
+Match colours on a room steps through the anchors. Each step shows the
+anchor on every colour light in the room, calibrated, at 60% for 10
+minutes by default:
+
+```json
+"calibration": { "anchorsK": [2200, 3500, 5000], "previewPct": 60, "previewMinutes": 10 }
+```
+
+Pick one light as the reference (by default a verified bulb on native
+colour temperature) and adjust the others until they look like it:
+warmth, tint where the light sends white as colour, and brightness, which
+only turns a light down. A light’s own sheet has the same rows for the
+anchor picked there, with a button that shows that anchor on the light
+alone.
+
+A preview goes ahead of holds and works in a paused room. It ends when it
+times out, when you finish or close the sheet, or when the light is turned
+off or changed by hand, and the light goes back to the curve. A paused
+room’s lights also go back to the curve.
 
 ## License
 

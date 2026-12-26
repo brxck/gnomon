@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import {
 	type Calibration,
 	correctionAt,
+	isNeutral,
 	LEVEL_MIN_PCT,
 	nearestAnchor,
 	pointFor,
@@ -306,6 +307,11 @@ function deviceNote(c: Calibration, k: number, tinted: boolean) {
 		.join("");
 }
 
+const jumpToVia = (id: string) =>
+	document
+		.getElementById(`via-${id}`)
+		?.scrollIntoView({ block: "center", behavior: "smooth" });
+
 // Tint and brightness at an anchor, under the warmth stepper. Tint only
 // reaches a light that sends white as colour.
 export function DeviceRows(p: {
@@ -313,43 +319,79 @@ export function DeviceRows(p: {
 	cal: Calibrator;
 	atK: number;
 	disabled: boolean;
-	// Labels name the light, for rows in a list of lights.
+	// For a row in a list of lights: labels name the light, the rows are
+	// short, and warmth comes first.
 	named?: boolean;
 }) {
 	const { l, cal, atK } = p;
 	const point = pointFor(atK, cal.calibration(l));
+	const warmth = point.warmthK ?? 0;
 	const tint = point.tint ?? 0;
 	const level = point.levelPct ?? 100;
 	const tintable = cal.whiteOn(l);
 	const who = p.named ? `${l.id} ` : "";
 	const label = (s: string) => (p.named ? s.toLowerCase() : s);
+	const hint = (s: ComponentChildren) => (p.named ? null : <small>{s}</small>);
 	return (
 		<ul class="axes">
+			{p.named ? (
+				<li class="mrow prow">
+					<span class="name">Warmth</span>
+					<span class="v">
+						<b>{signed(warmth)}</b>
+					</span>
+					<span class="mini-step">
+						<button
+							type="button"
+							class="btn sq"
+							aria-label={`${who}warmer at ${K(atK)}`}
+							disabled={p.disabled || warmth <= -RANGE}
+							onClick={() => cal.setWarmth(l, atK, warmth - STEP)}
+						>
+							<Icon k="minus" />
+						</button>
+						<button
+							type="button"
+							class="btn sq"
+							aria-label={`${who}cooler at ${K(atK)}`}
+							disabled={p.disabled || warmth >= RANGE}
+							onClick={() => cal.setWarmth(l, atK, warmth + STEP)}
+						>
+							<Icon k="plus" />
+						</button>
+					</span>
+				</li>
+			) : null}
 			<li class={tintable ? "mrow prow" : "mrow prow off"}>
 				<span class="name">
 					Tint
-					<small>
-						{tintable ? (
-							"Green or magenta"
-						) : canWhiteViaColour(l) ? (
-							<>
-								Needs{" "}
-								<button
-									type="button"
-									class="btn quiet inline"
-									onClick={() =>
-										document
-											.getElementById(`via-${l.id}`)
-											?.scrollIntoView({ block: "center", behavior: "smooth" })
-									}
-								>
-									White via colour
-								</button>
-							</>
-						) : (
-							"Needs a colour light"
-						)}
-					</small>
+					{tintable ? (
+						hint("Green or magenta")
+					) : (
+						<small>
+							{canWhiteViaColour(l) ? (
+								<>
+									Needs{" "}
+									{p.named ? (
+										// The switch is on the light's own sheet.
+										<a href={`#/status/light/${encodeURIComponent(l.id)}`}>
+											White via colour
+										</a>
+									) : (
+										<button
+											type="button"
+											class="btn quiet inline"
+											onClick={() => jumpToVia(l.id)}
+										>
+											White via colour
+										</button>
+									)}
+								</>
+							) : (
+								"Needs a colour light"
+							)}
+						</small>
+					)}
 				</span>
 				<span class="v">{tintable ? <b>{tintWord(tint)}</b> : "—"}</span>
 				<span class="mini-step">
@@ -376,7 +418,7 @@ export function DeviceRows(p: {
 			<li class="mrow prow">
 				<span class="name">
 					Brightness
-					<small>Of what the curve asks</small>
+					{hint("Of what the curve asks")}
 				</span>
 				<span class="v">
 					<b>{pct(level)}</b>
@@ -406,11 +448,95 @@ export function DeviceRows(p: {
 	);
 }
 
+// Where the curve sits among the anchors, and so which corrections apply.
+function anchorNote(k: number, anchors: readonly number[]) {
+	const m = 1e6 / k;
+	const near = anchors.find((a) => Math.abs(1e6 / a - m) < 0.5);
+	const first = anchors[0],
+		last = anchors[anchors.length - 1];
+	const now = `The curve is at ${K(k)} now`;
+	if (near !== undefined || first === undefined || last === undefined)
+		return `${now}, so the light uses the ${K(near ?? k)} correction.`;
+	if (k <= first)
+		return `${now}, so the light uses the ${K(first)} correction.`;
+	if (k >= last) return `${now}, so the light uses the ${K(last)} correction.`;
+	const above = anchors.findIndex((a) => a > k);
+	const below = anchors[above - 1];
+	const next = anchors[above];
+	return `${now}, so the light blends the ${fmtK(below ?? first)} and ${K(next ?? last)} corrections.`;
+}
+function PreviewError({ cal }: { cal: Calibrator }) {
+	const e = cal.previewError.value;
+	return e ? (
+		<p class="live" aria-live="polite">
+			<Icon k="bad" />
+			<span>Couldn’t show it ({e})</span>
+		</p>
+	) : null;
+}
+
+// Show the anchor on this light alone, or go back to the curve.
+function ShowButton(p: {
+	l: Light;
+	cal: Calibrator;
+	atK: number;
+	disabled: boolean;
+}) {
+	const { l, atK } = p;
+	const showing = l.preview?.kelvin === atK;
+	return (
+		<button
+			type="button"
+			class="btn quiet show-btn"
+			disabled={p.disabled || !l.available || !l.reported?.on}
+			onClick={() => p.cal.preview({ light: l.id }, showing ? null : atK)}
+		>
+			<Icon k="preview" />
+			{showing
+				? `Showing ${K(atK)} · back to curve`
+				: `Show ${K(atK)} on this light`}
+		</button>
+	);
+}
+
+// The anchors to correct at, with a dot on those already corrected.
+function AnchorPicker(p: {
+	anchors: number[];
+	atK: number;
+	corrected: number[];
+	pick: (k: number) => void;
+}) {
+	if (p.anchors.length < 2) return null;
+	return (
+		<fieldset class="seg anchors">
+			<legend class="sr">Correct at</legend>
+			{p.anchors.map((a) => {
+				const done = p.corrected.includes(a);
+				return (
+					<button
+						type="button"
+						key={a}
+						aria-pressed={a === p.atK}
+						aria-label={`${K(a)}${done ? ", corrected" : ""}`}
+						onClick={() => p.pick(a)}
+					>
+						{done ? <span class="dot" aria-hidden="true" /> : null}
+						{K(a)}
+					</button>
+				);
+			})}
+		</fieldset>
+	);
+}
+
 function CalibrationSection(p: {
 	store: Store;
 	cal: Calibrator;
 	l: Light;
 	peers: number;
+	// The anchor picked on this sheet, if any.
+	atK: number | null;
+	pick: (k: number) => void;
 }) {
 	const { l, cal } = p;
 	const disabled = p.store.offline.value;
@@ -422,39 +548,55 @@ function CalibrationSection(p: {
 			</section>
 		);
 	const calib = cal.calibration(l);
-	const atK = anchorOf(l);
+	const atK =
+		p.atK !== null && l.anchorsK.includes(p.atK) ? p.atK : anchorOf(l);
 	const off = warmthOf(calib, atK);
 	const range = whiteRange(l.caps);
 	const curve = l.target.kelvin;
 	const held = l.holds.find((h) => h.axis === "kelvin")?.value;
+	// What the light gets now, and what it gets at the anchor.
 	const gets = held ?? calibrated(curve, calib, range);
+	const there = calibrated(atK, calib, range);
 	const limit =
 		held === undefined ? calibrationLimit(curve, calib, range) : null;
 	const cfg = l.calibrationConfig;
 	const saved = l.saved && cal.cal(l.id).value.phase !== "sending";
-	const pos =
-		((Math.max(-RANGE, Math.min(RANGE, off)) + RANGE) / (2 * RANGE)) * 100;
+	const corrected = l.anchorsK.filter(
+		(a) => calib[a] && !isNeutral(calib[a] ?? {}),
+	);
+	const extra = deviceNote(calib, atK, cal.whiteOn(l));
 	return (
 		<section class="sec cal-sec" id="cal">
 			<div class="sec-head">
 				<h3>Colour calibration</h3>
-				<span class="faint">{offsetWord(off)}</span>
+				<span class="faint">
+					{corrected.length
+						? `${corrected.length} of ${l.anchorsK.length} corrected`
+						: offsetWord(off)}
+				</span>
 			</div>
+			<AnchorPicker
+				anchors={l.anchorsK}
+				atK={atK}
+				corrected={corrected}
+				pick={p.pick}
+			/>
+			<p class="anchor-note">{anchorNote(curve, l.anchorsK)}</p>
 			<div
 				class="split"
 				role="img"
-				aria-label={`Curve ${K(curve)}, light gets ${K(gets)}`}
+				aria-label={`Target ${K(atK)}, light gets ${K(there)}${extra}`}
 			>
-				<span style={{ background: kelvinRGB(curve) }} />
-				<span style={{ background: kelvinRGB(gets) }} />
+				<span style={{ background: kelvinRGB(atK) }} />
+				<span style={{ background: kelvinRGB(there) }} />
 			</div>
 			<div class="split-lbl">
 				<span>
-					Curve <b>{K(curve)}</b>
+					Target <b>{K(atK)}</b>
 				</span>
 				<span>
-					Light gets <b>{K(gets)}</b>
-					{deviceNote(calib, curve, cal.whiteOn(l))}
+					Light gets <b>{K(there)}</b>
+					{extra}
 				</span>
 			</div>
 			<div class="stepper">
@@ -483,25 +625,9 @@ function CalibrationSection(p: {
 					<Icon k="plus" />
 				</button>
 			</div>
-			<input
-				class="cal-range"
-				type="range"
-				min={-RANGE}
-				max={RANGE}
-				step={STEP}
-				value={off}
-				disabled={disabled}
-				aria-label={`Colour offset at ${K(atK)}`}
-				aria-valuetext={signed(off)}
-				style={{ "--pos": `${pos}%` }}
-				onInput={(e) => cal.setWarmth(l, atK, Number(e.currentTarget.value))}
-			/>
-			<div class="range-ends">
-				<span>Warmer</span>
-				<span>0</span>
-				<span>Cooler</span>
-			</div>
 			<DeviceRows l={l} cal={cal} atK={atK} disabled={disabled} />
+			<ShowButton l={l} cal={cal} atK={atK} disabled={disabled} />
+			<PreviewError cal={cal} />
 			<LiveLine l={l} cal={cal} gets={gets} held={held} />
 			{limit ? (
 				<p class="note warn">
@@ -623,7 +749,13 @@ function Values(p: { l: Light; gets: number; calibrated: boolean }) {
 	const hk = l.holds.find((h) => h.axis === "kelvin");
 	const off = l.status === "off" || l.status === "staged";
 	const gone = l.status === "offline" || l.status === "waiting";
-	const b = off ? "Off" : pct(hb?.value ?? l.desired.brightnessPct);
+	const b = off
+		? "Off"
+		: pct(
+				l.preview
+					? l.desired.brightnessPct
+					: (hb?.value ?? l.desired.brightnessPct),
+			);
 	const k = colour ? K(gets) : "—";
 	return (
 		<table class="vt" aria-label="Curve and light values">
@@ -739,11 +871,14 @@ function LightSheet(p: {
 	const l = p.light.value;
 	const offset = p.store.offset.value;
 	const v = row(l, offset);
+	const [picked, pick] = useState<number | null>(null);
 	const colour = hasColour(l);
 	const calib = p.cal.calibration(l);
-	const gets =
-		l.holds.find((h) => h.axis === "kelvin")?.value ??
-		calibrated(l.target.kelvin, calib, whiteRange(l.caps));
+	// A preview shows its anchor, corrected, over any hold.
+	const gets = l.preview
+		? l.desired.kelvin
+		: (l.holds.find((h) => h.axis === "kelvin")?.value ??
+			calibrated(l.target.kelvin, calib, whiteRange(l.caps)));
 	const peers = (
 		p.store.layout.value.find((r) => r.id === l.room)?.lights ?? []
 	).filter((id) => {
@@ -771,7 +906,14 @@ function LightSheet(p: {
 			<Values l={l} gets={gets} calibrated={Object.keys(calib).length > 0} />
 			<Today store={p.store} id={l.id} />
 			<Hold l={l} offset={offset} />
-			<CalibrationSection store={p.store} cal={p.cal} l={l} peers={peers} />
+			<CalibrationSection
+				store={p.store}
+				cal={p.cal}
+				l={l}
+				peers={peers}
+				atK={picked}
+				pick={pick}
+			/>
 			<p class="faint foot">
 				{l.lastReport != null
 					? `Last report ${clockSeconds(l.lastReport, offset)}`
@@ -779,63 +921,6 @@ function LightSheet(p: {
 				· <a href="#/timeline">today’s timeline</a>
 			</p>
 		</>
-	);
-}
-
-function MatchRow(p: { store: Store; cal: Calibrator; id: string }) {
-	const l = p.store.lights.get(p.id)?.value;
-	if (!l) return null;
-	if (!hasColour(l))
-		return (
-			<li class="mrow dim">
-				<Swatch k={null} />
-				<span class="name">{l.id}</span>
-				<span class="st-more">brightness only</span>
-			</li>
-		);
-	const calib = p.cal.calibration(l);
-	const atK = anchorOf(l);
-	const off = warmthOf(calib, atK);
-	const on = l.available && !!l.reported?.on;
-	const gets =
-		l.holds.find((h) => h.axis === "kelvin")?.value ??
-		calibrated(l.target.kelvin, calib, whiteRange(l.caps));
-	const disabled = !on || p.store.offline.value;
-	return (
-		<li class={on ? "mrow" : "mrow dim"}>
-			<Swatch k={on ? gets : null} cls="md" />
-			<span class="name">
-				{l.id}
-				<small>
-					{!l.available
-						? "Offline"
-						: on
-							? `Gets ${K(gets)}`
-							: "Off · turn on to compare"}
-				</small>
-			</span>
-			<span class={off ? "v on" : "v"}>{signed(off)}</span>
-			<span class="mini-step">
-				<button
-					type="button"
-					class="btn sq"
-					aria-label={`${l.id} warmer`}
-					disabled={disabled || off <= -RANGE}
-					onClick={() => p.cal.setWarmth(l, atK, off - STEP)}
-				>
-					<Icon k="minus" />
-				</button>
-				<button
-					type="button"
-					class="btn sq"
-					aria-label={`${l.id} cooler`}
-					disabled={disabled || off >= RANGE}
-					onClick={() => p.cal.setWarmth(l, atK, off + STEP)}
-				>
-					<Icon k="plus" />
-				</button>
-			</span>
-		</li>
 	);
 }
 
@@ -900,11 +985,34 @@ function MatchSheet(p: {
 	room: string;
 	onClose: () => void;
 }) {
-	const ids = p.store.layout.value.find((r) => r.id === p.room)?.lights ?? [];
-	const lights = ids.flatMap((id) => p.store.lights.get(id)?.value ?? []);
-	const first = lights.find((l) => hasColour(l));
-	const asked = first?.target.kelvin;
-	const anchor = first && anchorOf(first);
+	const { store, cal } = p;
+	const ids = store.layout.value.find((r) => r.id === p.room)?.lights ?? [];
+	const lights = ids.flatMap((id) => store.lights.get(id)?.value ?? []);
+	const colour = lights.filter(hasColour);
+	const settings = store.house.value?.calibration;
+	const anchors = settings?.anchorsK ?? [2200, 3500, 5000];
+	const [step, setStep] = useState(0);
+	const [done, setDone] = useState<number[]>([]);
+	const [chosen, setChosen] = useState<string | null>(null);
+	const [choosing, setChoosing] = useState(false);
+	const [open, setOpen] = useState<string | null>(null);
+	const kelvin = anchors[Math.min(step, anchors.length - 1)] ?? 2200;
+	const reference =
+		colour.find((l) => l.id === chosen) ?? defaultReference(colour);
+	const others = colour.filter((l) => l.id !== reference?.id);
+	const expanded =
+		open ?? others.find((l) => l.available && l.reported?.on)?.id ?? null;
+	const showing = colour.some((l) => l.preview?.kelvin === kelvin);
+	const last = step >= anchors.length - 1;
+	// Every light shows the step's anchor while the sheet is open.
+	useEffect(() => {
+		cal.preview({ room: p.room }, kelvin);
+	}, [cal, p.room, kelvin]);
+	const go = (next: number, finished: boolean) => {
+		if (finished) setDone((d) => (d.includes(step) ? d : [...d, step]));
+		setStep(next);
+	};
+	const ref = reference?.id ?? "the reference";
 	return (
 		<>
 			<Head
@@ -914,24 +1022,256 @@ function MatchSheet(p: {
 					</span>
 				}
 				title="Match colours"
-				sub={`${roomName(p.room)}${asked ? ` · all lights asked for ${K(asked)}` : ""}`}
+				sub={`${roomName(p.room)} · step ${step + 1} of ${anchors.length}`}
 				onClose={p.onClose}
 			/>
+			<p class="note preview-note">
+				<Icon k="preview" />
+				{showing ? (
+					<span>
+						Every light shows{" "}
+						<b>
+							{K(kelvin)} at {pct(settings?.previewPct ?? 60)}
+						</b>{" "}
+						for {span(settings?.previewMinutes ?? 10)}.{" "}
+						<button
+							type="button"
+							class="btn quiet inline"
+							onClick={() => cal.preview({ room: p.room }, null)}
+						>
+							Back to curve
+						</button>
+					</span>
+				) : (
+					<span>
+						The lights follow the curve.{" "}
+						<button
+							type="button"
+							class="btn quiet inline"
+							disabled={store.offline.value}
+							onClick={() => cal.preview({ room: p.room }, kelvin)}
+						>
+							Show {K(kelvin)} on every light
+						</button>
+					</span>
+				)}
+			</p>
+			<PreviewError cal={cal} />
+			{anchors.length > 1 ? (
+				<fieldset class="seg anchors">
+					<legend class="sr">Match at</legend>
+					{anchors.map((a, i) => (
+						<button
+							type="button"
+							key={a}
+							aria-pressed={i === step}
+							onClick={() => go(i, false)}
+						>
+							{done.includes(i) && i !== step ? <Icon k="check" /> : null}
+							{K(a)}
+						</button>
+					))}
+				</fieldset>
+			) : null}
 			<p class="help">
-				Look at the lights together. Nudge any that look off until they match.
-				Each step is 25 K and is sent straight away.
+				Nudge each light until it looks like {ref}. Changes are sent straight
+				away.
 			</p>
 			<ul class="match">
-				{ids.map((id) => (
-					<MatchRow key={id} store={p.store} cal={p.cal} id={id} />
+				{reference ? (
+					<li class="mrow ref">
+						<Swatch k={glow(reference, kelvin)} cls="md" />
+						<span class="name">
+							{reference.id}
+							<span class="chip">Reference</span>
+							<small>{whiteKind(reference)}</small>
+						</span>
+						<button
+							type="button"
+							class="btn quiet"
+							aria-expanded={choosing}
+							onClick={() => setChoosing(!choosing)}
+						>
+							{choosing ? "Keep" : "Change"}
+						</button>
+					</li>
+				) : null}
+				{others.map((l) => (
+					<MatchRow
+						key={l.id}
+						store={store}
+						cal={cal}
+						l={l}
+						kelvin={kelvin}
+						open={!choosing && expanded === l.id}
+						choosing={choosing}
+						onToggle={() => setOpen(expanded === l.id ? "" : l.id)}
+						onChoose={() => {
+							setChosen(l.id);
+							setChoosing(false);
+						}}
+					/>
 				))}
+				{lights
+					.filter((l) => !hasColour(l))
+					.map((l) => (
+						<li class="mrow dim" key={l.id}>
+							<Swatch k={null} />
+							<span class="name">{l.id}</span>
+							<span class="st-more">brightness only</span>
+						</li>
+					))}
 			</ul>
-			<MatchLive store={p.store} cal={p.cal} ids={ids} />
+			<MatchLive store={store} cal={cal} ids={ids} />
+			<MatchFoot anchors={anchors} step={step} go={go} onDone={p.onClose} />
 			<p class="faint foot">
-				Each light is corrected at the anchor nearest the curve
-				{anchor ? `, ${K(anchor)}` : ""}. Between anchors, Gnomon blends the
-				corrections. Colour holds are left alone.
+				{last
+					? "Brightness only turns lights down, so match the others to the dimmest."
+					: "Between steps, Gnomon blends the corrections. Colour holds are left alone."}
 			</p>
+		</>
+	);
+}
+
+// Skip or Next through the anchors; on the last, Back or Done.
+function MatchFoot(p: {
+	anchors: number[];
+	step: number;
+	go: (next: number, finished: boolean) => void;
+	onDone: () => void;
+}) {
+	const { step } = p;
+	const last = step >= p.anchors.length - 1;
+	const at = (i: number) => K(p.anchors[i] ?? 0);
+	return (
+		<div class="match-foot">
+			{last && step > 0 ? (
+				<button
+					type="button"
+					class="btn quiet"
+					onClick={() => p.go(step - 1, false)}
+				>
+					Back to {at(step - 1)}
+				</button>
+			) : last ? (
+				<span />
+			) : (
+				<button
+					type="button"
+					class="btn quiet"
+					onClick={() => p.go(step + 1, false)}
+				>
+					Skip
+				</button>
+			)}
+			{last ? (
+				<button
+					type="button"
+					class="btn fill"
+					onClick={() => {
+						p.go(step, true);
+						p.onDone();
+					}}
+				>
+					Done, back to curve
+				</button>
+			) : (
+				<button
+					type="button"
+					class="btn fill"
+					onClick={() => p.go(step + 1, true)}
+				>
+					Next: {at(step + 1)}
+				</button>
+			)}
+		</div>
+	);
+}
+
+// The light others are matched to: the first verified model sending native
+// colour temperature, else the first sending colour temperature.
+function defaultReference(ls: Light[]) {
+	const native = (l: Light) =>
+		l.caps.colourModes.includes("ct") && l.caps.ctVia !== "xy";
+	return ls.find((l) => l.verified && native(l)) ?? ls.find(native) ?? ls[0];
+}
+const whiteKind = (l: Light) =>
+	l.caps.ctVia === "xy" ? "White via colour" : "Native colour temperature";
+// The colour a light shows at an anchor, or null if it's off.
+function glow(l: Light, kelvin: number) {
+	if (!l.available || !l.reported?.on) return null;
+	return calibrated(kelvin, l.calibration, whiteRange(l.caps));
+}
+// This light's anchor for one of the house's: limited to its range.
+const anchorFor = (l: Light, kelvin: number) => {
+	const [low, high] = whiteRange(l.caps);
+	return Math.round(Math.max(low, Math.min(high, kelvin)));
+};
+
+function MatchRow(p: {
+	store: Store;
+	cal: Calibrator;
+	l: Light;
+	kelvin: number;
+	open: boolean;
+	choosing: boolean;
+	onToggle: () => void;
+	onChoose: () => void;
+}) {
+	const { l, cal } = p;
+	const on = l.available && !!l.reported?.on;
+	const atK = anchorFor(l, p.kelvin);
+	const calib = cal.calibration(l);
+	const point = pointFor(atK, calib);
+	const shown = cal.whiteOn(l) ? point : { ...point, tint: 0 };
+	const k = on ? calibrated(p.kelvin, calib, whiteRange(l.caps)) : null;
+	const sub = !l.available
+		? "Offline"
+		: on
+			? pointText(shown)
+			: "Off · turn on to compare";
+	if (p.choosing)
+		return (
+			<li class={on ? "mrow head" : "mrow head dim"}>
+				<Swatch k={k} cls="md" />
+				<span class="name">
+					{l.id}
+					<small>{whiteKind(l)}</small>
+				</span>
+				<button type="button" class="btn quiet" onClick={p.onChoose}>
+					Use
+				</button>
+			</li>
+		);
+	return (
+		<>
+			<li class={`mrow head${p.open ? " sel" : ""}${on ? "" : " dim"}`}>
+				<button
+					type="button"
+					class="rowbtn"
+					aria-expanded={p.open}
+					disabled={!on}
+					onClick={p.onToggle}
+				>
+					<Swatch k={k} cls="md" />
+					<span class="name">
+						{l.id}
+						<small>{sub}</small>
+					</span>
+					<Icon k="chev" />
+				</button>
+			</li>
+			{p.open ? (
+				<li>
+					<DeviceRows
+						l={l}
+						cal={cal}
+						atK={atK}
+						disabled={!on || p.store.offline.value}
+						named
+					/>
+				</li>
+			) : null}
 		</>
 	);
 }
@@ -939,9 +1279,15 @@ function MatchSheet(p: {
 export function Sheets({ store, cal }: { store: Store; cal: Calibrator }) {
 	const s = sheet.value;
 	if (!s || route.value !== "status" || !store.loaded.value) return null;
+	// Closing a sheet takes its lights back to the curve.
 	const close = () => {
 		closeSheet();
 		cal.forget();
+		if (s.kind === "light") {
+			if (store.lights.get(s.id)?.peek().preview)
+				cal.preview({ light: s.id }, null);
+			// Match colours starts one as it opens, so it may still be on its way.
+		} else cal.preview({ room: s.room }, null);
 	};
 	if (s.kind === "light") {
 		const light = store.lights.get(s.id);

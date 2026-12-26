@@ -53,6 +53,9 @@ export const calibrationSettings = z.strictObject({
 		.array(z.number().int().min(1000).max(10000))
 		.nonempty()
 		.default([...DEFAULT_ANCHORS_K]),
+	// Match colours shows each anchor at this brightness, for this long.
+	previewPct: z.number().min(1).max(100).default(60),
+	previewMinutes: z.number().positive().max(120).default(10),
 });
 export type CalibrationSettings = z.infer<typeof calibrationSettings>;
 
@@ -186,7 +189,7 @@ export const nearestAnchor = (k: number, anchors: readonly number[]) =>
 			Math.abs(1e6 / a - 1e6 / k) < Math.abs(1e6 / best - 1e6 / k) ? a : best,
 		anchors[0] ?? Math.round(k),
 	);
-const empty = (p: Point) =>
+export const isNeutral = (p: Point) =>
 	!p.warmthK && !p.tint && (p.levelPct ?? 100) === 100;
 // An edit at one anchor. The first edit fills every anchor from the
 // current blend, so stored points stay on the anchors.
@@ -205,7 +208,7 @@ export function edit(
 		: Object.fromEntries(all.map((a) => [String(a), c[a] ?? pointAt(a, c)]));
 	const next: Calibration = { ...base, [atK]: { ...base[atK], ...patch } };
 	// Nothing left to correct: no points at all.
-	return Object.values(next).every(empty) ? {} : next;
+	return Object.values(next).every(isNeutral) ? {} : next;
 }
 // Each point's warmth, warmest anchor first, for a short summary.
 export const warmths = (c: Calibration) =>

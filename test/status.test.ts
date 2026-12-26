@@ -113,6 +113,21 @@ test("holds name the remote that set them, through a restart", () => {
 	expect(JSON.stringify(calibrated.saved.calibrations)).not.toContain("Lamp");
 });
 
+test("captures hash white overrides with the same light id as vias", () => {
+	const { saved } = privacy().header({
+		...header,
+		saved: {
+			...header.saved,
+			vias: { Lamp: "xy" },
+			whiteOverrides: { Lamp: { redderWhites: false } },
+		},
+	});
+	const [id] = Object.keys(saved.vias ?? {});
+	if (!id) throw Error("missing via");
+	expect(id).toMatch(/^d-[0-9a-f]{16}$/);
+	expect(saved.whiteOverrides).toEqual({ [id]: { redderWhites: false } });
+});
+
 test("a set from outside Gnomon has no name", () => {
 	const { c, run } = session(header, () => undefined);
 	run(at, {

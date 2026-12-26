@@ -11,7 +11,14 @@ import {
 	TINT_LIMIT,
 	WARMTH_LIMIT_K,
 } from "../../core/calibration";
-import { resetCalibration, setCalibration, setWhiteVia } from "./api";
+import {
+	type PreviewTarget,
+	resetCalibration,
+	setCalibration,
+	setPreview,
+	setWhiteVia,
+	stopPreview,
+} from "./api";
 import { coalesce } from "./coalesce";
 import type { Light } from "./format";
 import type { Store } from "./store";
@@ -123,9 +130,30 @@ export function createCalibrator(store: Store) {
 		cal(l.id).value = { ...cal(l.id).peek(), want: next, phase: "sending" };
 		push(l.id, { ...next[atK], atK });
 	}
+	// Why the last preview request failed, if it did.
+	const previewError = signal("");
+	// Show an anchor on a room or a light, or with null, go back to the curve.
+	async function preview(target: PreviewTarget, kelvin: number | null) {
+		try {
+			const result =
+				kelvin === null
+					? await stopPreview(target)
+					: await setPreview(target, kelvin);
+			for (const l of result.lights) {
+				const light = store.lights.get(l.id);
+				if (light) light.value = l;
+			}
+			previewError.value = "";
+		} catch (e) {
+			previewError.value =
+				e instanceof Error ? e.message.toLowerCase() : "no answer";
+		}
+	}
 	return {
 		cal,
 		calibration,
+		preview,
+		previewError,
 		// Warmth at an anchor, in 25 K steps within the page's limit.
 		setWarmth(l: Light, atK: number, value: number) {
 			const k = Math.round(value / STEP_K) * STEP_K;

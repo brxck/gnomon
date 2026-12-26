@@ -16,6 +16,10 @@ type Report = Patch & { mode?: string; offLocus?: boolean; on: boolean };
 export { calibrated };
 export type Event =
 	| { type: "calibrate"; calibration: Calibration }
+	// Show a colour for comparing lights, ahead of the curve and holds and
+	// with calibration applied, until a time or a stop.
+	| { type: "preview"; kelvin: number; brightnessPct: number; until: number }
+	| { type: "preview"; stop: true }
 	// Send white as colour temperature or as xy from now on.
 	| { type: "via"; ctVia: CtVia; options?: WhiteOptions }
 	| { type: "tick"; minute: number; sun: Sun }
@@ -38,6 +42,8 @@ export type Event =
 	| { type: "sent"; command: Command };
 export type State = {
 	calibration: Calibration;
+	// A colour shown for comparison. Holds stay stored underneath.
+	preview?: { kelvin: number; brightnessPct: number; until: number };
 	caps: Caps;
 	sentXy?: boolean;
 	profile: Profile;
@@ -179,6 +185,15 @@ export function reduce(
 		case "calibrate":
 			s.calibration = e.calibration;
 			break;
+		case "preview":
+			if ("stop" in e) delete s.preview;
+			else
+				s.preview = {
+					kelvin: e.kelvin,
+					brightnessPct: e.brightnessPct,
+					until: e.until,
+				};
+			break;
 		case "via":
 			// Set with the state above, so the checks below use it.
 			break;
@@ -294,18 +309,15 @@ export function reduce(
 			break;
 		}
 	}
+	const ended = endPreview(s, e, now, reasons);
+	if (ended) reasons.push("preview ended");
 	const manual: Partial<Values> = {};
 	for (const a of axes) {
 		const o = s.overrides[a];
 		if (o && now >= o.until) delete s.overrides[a];
 		else if (o) manual[a] = o.value;
 	}
-	s.desired = desiredFor(s, manual, waking?.values);
-	s.desired.kelvin = calibrated(
-		s.desired.kelvin,
-		colourOffset(s, manual),
-		whiteRange(c),
-	);
+	s.desired = calibratedTarget(s, manual, waking?.values);
 	if (!s.available) return done("unavailable");
 	if (user) return done("remote", user);
 	if (s.retry && now >= (s.busyUntil ?? 0)) {
@@ -338,9 +350,11 @@ export function reduce(
 	const stage = !s.confirmed.on;
 	if (stage && !c.execute_if_off) return done("off");
 	const cmd: Command = { user: false, transition: stage ? 0 : 500, stage };
-	const resend = resends(e);
+	// Starting or ending a preview sends both axes, holds included, at once.
+	const switched = (e.type === "preview" && !!s.preview && !stage) || ended;
+	const resend = resends(e) || switched;
 	for (const a of axes) {
-		if (s.overrides[a]) {
+		if (s.overrides[a] && !s.preview && !switched) {
 			reasons.push(`${a} manual`);
 			continue;
 		}
@@ -348,8 +362,8 @@ export function reduce(
 			a === "kelvin" ? c.ctVia !== "xy" && !c.colourModes.includes("ct") : stage
 		)
 			continue;
-		if (resend && a === "kelvin") {
-			cmd.kelvin = s.desired.kelvin;
+		if (switched || (resend && a === "kelvin")) {
+			cmd[a] = s.desired[a];
 			continue;
 		}
 		const wanted = s.desired[a],
@@ -374,10 +388,38 @@ export function reduce(
 	const last = s.commanded;
 	if (!resend && last && now < last.when + last.asked.transition)
 		return done("transition");
-	return done(stage ? "pre-stage" : "drift", cmd);
+	return done(
+		stage ? "pre-stage" : s.preview ? "preview" : ended ? "restore" : "drift",
+		cmd,
+	);
 }
 
-// Colour holds aren't shifted.
+// A preview ends at its time, when the light goes off, or when someone
+// changes the light by hand. True if this event ended one.
+function endPreview(s: State, e: Event, now: number, reasons: string[]) {
+	if (!s.preview) return false;
+	const byHand =
+		e.type === "remote" ||
+		e.type === "external" ||
+		(e.type === "report" &&
+			(!e.value.on || reasons.some((r) => r.endsWith(" inferred"))));
+	if (now < s.preview.until && !byHand) return false;
+	delete s.preview;
+	return true;
+}
+// What the light should get: a preview as asked, else the curve with its
+// holds. Either way calibrated, except colour holds, which aren't shifted.
+function calibratedTarget(s: State, manual: Partial<Values>, wake?: Values) {
+	const range = whiteRange(s.caps);
+	if (s.preview)
+		return {
+			brightnessPct: s.preview.brightnessPct,
+			kelvin: calibrated(s.preview.kelvin, s.calibration, range),
+		};
+	const t = desiredFor(s, manual, wake);
+	t.kelvin = calibrated(t.kelvin, colourOffset(s, manual), range);
+	return t;
+}
 function colourOffset(s: State, manual: Partial<Values>): Calibration {
 	return manual.kelvin === undefined ? s.calibration : {};
 }
