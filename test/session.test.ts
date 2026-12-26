@@ -11,6 +11,32 @@ import {
 import { House } from "../src/sim/house";
 
 const sample = read(await Bun.file("examples/day.jsonl").text());
+test("restart reads power from a quiet light without retained state", () => {
+	const h = new House();
+	h.light("Lamp", { mode: "xy" });
+	h.run(500);
+	const now = () => sample.header.at + h.clock.now;
+	const next = session(sample.header, (topic, value) =>
+		h.mqtt.publish(topic, value),
+	);
+	h.mqtt.subscribe("zigbee2mqtt/+", (p) =>
+		next.run(now(), {
+			type: "mqtt",
+			topic: p.topic,
+			value: p.payload,
+			retained: p.retain,
+		}),
+	);
+	const tick = () =>
+		next
+			.run(now(), { type: "tick", minute: 0 })
+			.decisions.flatMap((d) => d.reasons);
+	expect(tick()).toContain("waiting for power report");
+	next.run(now(), { type: "flush" });
+	h.run(1500);
+	expect(next.c.states.get("Lamp")?.confirmed?.on).toBe(true);
+	expect(tick()).not.toContain("waiting for power report");
+});
 function temporary(fn: (path: string) => void) {
 	const dir = mkdtempSync(".session-");
 	try {

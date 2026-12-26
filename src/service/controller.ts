@@ -562,6 +562,8 @@ export class Controller {
 		const oldest = this.seen.keys().next().value;
 		if (this.seen.size > 64 && oldest !== undefined) this.seen.delete(oldest);
 	}
+	private readonly reads = new Map<Queue, Set<string>>();
+	private readonly retryAt = new Map<string, number>();
 	tick(minute: number, sun = this.sun) {
 		this.minute = minute;
 		this.sun = sun;
@@ -569,6 +571,18 @@ export class Controller {
 		this.history.clock(this.now(), minute);
 		for (const id of this.states.keys()) {
 			this.pass(id, { type: "tick", minute, sun: this.sun });
+			const state = this.states.get(id);
+			const queue = this.queues.get(this.config.lights[id]?.coordinator ?? "");
+			if (
+				queue &&
+				state?.available &&
+				!state.confirmed &&
+				this.now() >= (this.retryAt.get(id) ?? 0)
+			) {
+				const pending = this.reads.get(queue) ?? new Set<string>();
+				pending.add(id);
+				this.reads.set(queue, pending);
+			}
 			this.publish(
 				`gnomon/target_${id}/state`,
 				this.states.get(id)?.desired,
@@ -901,7 +915,25 @@ export class Controller {
 		}
 		for (const q of this.queues.values()) {
 			const item = q.pop(now);
-			if (!item) continue;
+			if (!item) {
+				// Reads share the radio budget, behind writes. A retained or
+				// live report arriving while queued makes the read unnecessary.
+				const pending = this.reads.get(q);
+				if (!pending) continue;
+				for (const light of pending) {
+					const state = this.states.get(light);
+					if (!state?.available || state.confirmed) {
+						pending.delete(light);
+						continue;
+					}
+					if (!q.bucket.take(now)) break;
+					pending.delete(light);
+					this.retryAt.set(light, now + 60000);
+					this.publish(`${root + light}/get`, { state: "" });
+					break;
+				}
+				continue;
+			}
 			const { id, command } = item;
 			const sender = this.states.get(id);
 			const compatible = (member: string) =>
