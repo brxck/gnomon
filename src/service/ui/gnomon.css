@@ -1251,6 +1251,113 @@ time {
 .axes .prow.off .v {
 	color: var(--ink-3);
 }
+.axes .prow .name small a {
+	color: var(--accent);
+	text-decoration: none;
+}
+/* Anchor picker under the calibration head, and in Match colours */
+.anchors {
+	display: flex;
+	width: 100%;
+	margin: 0 0 12px;
+	border: 0;
+}
+.anchors button {
+	flex: 1;
+	justify-content: center;
+	font-variant-numeric: tabular-nums;
+}
+.anchors .ico {
+	width: 12px;
+	height: 12px;
+	color: var(--good-ink);
+}
+.anchors .dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+.anchor-note {
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--ink-2);
+	margin: 0 0 12px;
+}
+.show-btn {
+	margin-top: 10px;
+	padding-left: 0;
+}
+/* Match colours at anchors, against a reference */
+.match .mrow.ref,
+.mrow.head {
+	grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+.chip {
+	display: inline-flex;
+	align-items: center;
+	height: 22px;
+	padding: 0 8px;
+	border-radius: 999px;
+	background: var(--surface-2);
+	color: var(--ink-2);
+	font-size: 12px;
+	font-weight: 600;
+	margin-left: 6px;
+	vertical-align: 1px;
+}
+.mrow.sel {
+	border-top-color: var(--line-strong);
+}
+.mrow .ico[data-k="chev"] {
+	width: 16px;
+	height: 16px;
+	color: var(--ink-3);
+}
+.mrow.sel .ico[data-k="chev"] {
+	transform: rotate(180deg);
+}
+.mrow button.rowbtn {
+	all: unset;
+	display: contents;
+	cursor: pointer;
+}
+.mrow button.rowbtn:disabled {
+	cursor: default;
+}
+.mrow button.rowbtn:focus-visible > .name {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+.match .axes {
+	margin: 0 0 4px 40px;
+}
+.match .axes .mrow.prow,
+.match .axes .mrow.prow:first-child {
+	padding: 4px 0;
+	border-top: 0;
+}
+.match-foot {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	margin-top: 16px;
+}
+.match-foot .btn.fill {
+	min-height: 44px;
+	padding: 0 18px;
+}
+.preview-note {
+	background: var(--accent-wash);
+	border-radius: 10px;
+	padding: 10px 12px;
+	color: var(--ink);
+}
+.preview-note .ico {
+	color: var(--accent);
+}
 
 @media (min-width: 900px) {
 	body {

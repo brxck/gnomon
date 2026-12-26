@@ -81,6 +81,18 @@ export const setCalibration = (
 	},
 ): Promise<Events["light"]> =>
 	send("PUT", "/api/calibration", { light, ...point });
+// Show a colour on a room's lights or one light, or stop showing it. The
+// answer has the lights it reached.
+export type PreviewTarget = { room: string } | { light: string };
+export const setPreview = (
+	target: PreviewTarget,
+	kelvin: number,
+): Promise<{ lights: Events["light"][] }> =>
+	send("PUT", "/api/preview", { ...target, kelvin });
+export const stopPreview = (
+	target: PreviewTarget,
+): Promise<{ lights: Events["light"][] }> =>
+	send("PUT", "/api/preview", { ...target, stop: true });
 export const resetCalibration = (light: string): Promise<Events["light"]> =>
 	send("DELETE", `/api/calibration/${encodeURIComponent(light)}`);
 export const setWhiteVia = (
