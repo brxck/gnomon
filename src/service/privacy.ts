@@ -89,6 +89,8 @@ export function privacy() {
 			if (h.saved.calibrations)
 				h.saved.calibrations = keys(h.saved.calibrations);
 			if (h.saved.vias) h.saved.vias = keys(h.saved.vias);
+			if (h.saved.whiteOverrides)
+				h.saved.whiteOverrides = keys(h.saved.whiteOverrides);
 			h.saved.lights = keys(h.saved.lights);
 			for (const l of Object.values(h.saved.lights))
 				for (const hold of [l.brightnessPct, l.kelvin])
