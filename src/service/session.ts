@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { z } from "zod";
 import type { Command, State } from "../core";
+import { type Calibration, calibration, legacy } from "../core/calibration";
 import {
 	type Config,
 	type CtVia,
@@ -35,6 +36,10 @@ const hold = z.object({
 const snapshot = z.object({
 	wakes: z.record(z.string(), settings).optional(),
 	version: z.literal(1).optional(),
+	// Calibrations saved from the page, by device address.
+	calibrations: z.record(z.string(), calibration).optional(),
+	// The single offsets older versions saved; read as one-point
+	// calibrations and not written again.
 	offsets: z.record(z.string(), offsetK).optional(),
 	// White via colour, where the page set it apart from config.
 	whiteOverrides: z.record(z.string(), whiteOptions).optional(),
@@ -61,14 +66,29 @@ const snapshot = z.object({
 	overlay: z.unknown().optional(),
 });
 export type Snapshot = z.infer<typeof snapshot>;
-export function migrate(input: unknown): Snapshot {
-	return { ...snapshot.parse(input), version: 1 };
+// Offsets become one-point calibrations. A light with both keeps its
+// calibration. Migrating again changes nothing.
+export const migrate = (input: unknown): Snapshot =>
+	upgrade(snapshot.parse(input));
+function upgrade({ offsets, ...s }: Snapshot): Snapshot {
+	const calibrations = { ...s.calibrations };
+	for (const [key, offset] of Object.entries(offsets ?? {}))
+		calibrations[key] ??= legacy(offset);
+	return {
+		...s,
+		calibrations: Object.keys(calibrations).length ? calibrations : undefined,
+		version: 1,
+	};
 }
-export function loadState(path: string): Snapshot {
+// migrated: the file was in an older shape, so save it in this one.
+export function loadState(path: string): Snapshot & { migrated?: boolean } {
 	if (existsSync(path)) {
 		const text = readFileSync(path, "utf8");
 		try {
-			return migrate(JSON.parse(text));
+			const raw: unknown = JSON.parse(text);
+			const migrated =
+				typeof raw === "object" && raw !== null && "offsets" in raw;
+			return { ...migrate(raw), ...(migrated ? { migrated } : {}) };
 		} catch (error) {
 			const bad = `${path}.bad-${Date.now()}`;
 			renameSync(path, bad);
@@ -115,15 +135,16 @@ export function restore(c: Controller, saved: Snapshot) {
 	c.syncModes(started);
 	for (const [key, m] of Object.entries(saved.modes ?? {}))
 		if (c.modes.get(key)?.mode === m.mode) c.modes.set(key, m);
-	const remaining = structuredClone(saved);
+	// A capture's header may predate calibrations.
+	const remaining = structuredClone(upgrade(saved));
 	pending.set(c, remaining);
 	function apply(id: string, key: string) {
 		const s = c.states.get(id);
 		if (!s) return;
-		const offset = remaining.offsets?.[key];
-		if (typeof offset === "number") {
-			c.offsets.set(id, offset);
-			s.cctOffsetK = offset;
+		const stored = remaining.calibrations?.[key];
+		if (stored) {
+			c.calibrations.set(id, stored);
+			s.calibration = stored;
 		}
 		restoreVia(c, id, remaining.vias?.[key]);
 		const options = remaining.whiteOverrides?.[key];
@@ -144,7 +165,7 @@ export function restore(c: Controller, saved: Snapshot) {
 				};
 		}
 		delete remaining.lights[key];
-		delete remaining.offsets?.[key];
+		delete remaining.calibrations?.[key];
 		delete remaining.vias?.[key];
 	}
 	c.history.load(saved.history, c.states.keys());
@@ -165,7 +186,7 @@ export function restore(c: Controller, saved: Snapshot) {
 export function serialize(c: Controller, history = true, overlay?: unknown) {
 	const unresolved = pending.get(c);
 	const lights = new Map(Object.entries(unresolved?.lights ?? {}));
-	const offsets = new Map(Object.entries(unresolved?.offsets ?? {}));
+	const calibrations = new Map(Object.entries(unresolved?.calibrations ?? {}));
 	const whiteOverrides = new Map(
 		Object.entries(unresolved?.whiteOverrides ?? {}),
 	);
@@ -173,8 +194,8 @@ export function serialize(c: Controller, history = true, overlay?: unknown) {
 	for (const [id, state] of c.states) {
 		const key = c.addresses.get(id) ?? id;
 		lights.set(key, state.overrides);
-		const offset = c.offsets.get(id);
-		if (offset !== undefined) offsets.set(key, offset);
+		const cal = c.calibrations.get(id);
+		if (cal !== undefined) calibrations.set(key, cal);
 		const options = c.whiteOverrides.get(id);
 		if (options) whiteOverrides.set(key, options);
 		const via = c.vias.get(id);
@@ -183,7 +204,9 @@ export function serialize(c: Controller, history = true, overlay?: unknown) {
 	return JSON.stringify({
 		version: 1,
 		wakes: c.wakes.size ? Object.fromEntries(c.wakes) : undefined,
-		offsets: offsets.size ? Object.fromEntries(offsets) : undefined,
+		calibrations: calibrations.size
+			? Object.fromEntries(calibrations)
+			: undefined,
 		whiteOverrides: whiteOverrides.size
 			? Object.fromEntries(whiteOverrides)
 			: undefined,
@@ -205,6 +228,13 @@ export type Header = {
 };
 export type Input =
 	| { type: "wake"; room: string; changes: Settings["changes"] }
+	| {
+			type: "calibrate";
+			light: string;
+			calibration: Calibration;
+			reset?: boolean;
+	  }
+	// A single offset, as older captures recorded it.
 	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
 	| { type: "via"; light: string; ctVia: CtVia; options?: WhiteOptions }
 	// Settings changed in the UI: the merged config to use from now on.
@@ -218,7 +248,7 @@ export type Input =
 	| { type: "tick"; minute: number; sun?: Sun }
 	| { type: "flush" };
 export type Decision = {
-	offsetK?: number | undefined;
+	calibration?: Calibration | undefined;
 	id: string;
 	event: string;
 	reasons: string[];
@@ -252,9 +282,11 @@ export function session(
 	restore(c, header.saved);
 	function calibrate(input: Extract<Input, { type: "calibrate" }>) {
 		if (!c.states.has(input.light)) return;
-		if (input.reset) c.offsets.delete(input.light);
-		else c.offsets.set(input.light, input.cctOffsetK);
-		c.pass(input.light, input);
+		const next =
+			"calibration" in input ? input.calibration : legacy(input.cctOffsetK);
+		if (input.reset) c.calibrations.delete(input.light);
+		else c.calibrations.set(input.light, next);
+		c.pass(input.light, { type: "calibrate", calibration: next });
 	}
 	return {
 		c,

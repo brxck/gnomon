@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { profile, range, values } from "../curve";
+import {
+	type Calibration,
+	calibration,
+	calibrationSettings,
+	legacy,
+} from "./calibration";
 import { days, wake } from "./wake";
 
 export const offsetK = z.number().min(-1700).max(7300);
@@ -121,6 +127,7 @@ export const config = z
 				room: id,
 				coordinator: id,
 				cctOffsetK: offsetK.optional(),
+				calibration: calibration.optional(),
 				capabilities,
 			}),
 		),
@@ -129,6 +136,7 @@ export const config = z
 		remoteFades: remoteFades.prefault({}),
 		followers: followers.default([]),
 		schedules: schedules.default([]),
+		calibration: calibrationSettings.prefault({}),
 	})
 	// Each reference must name something that exists. The issue's path is
 	// the field that names it, so an editor can show it in place.
@@ -188,8 +196,15 @@ export const config = z
 					light,
 				]);
 		}
-		for (const [k, l] of Object.entries(c.lights))
+		for (const [k, l] of Object.entries(c.lights)) {
 			check(Object.hasOwn(c.rooms, l.room), ["lights", k, "room"]);
+			if (l.cctOffsetK !== undefined && l.calibration)
+				ctx.addIssue({
+					code: "custom",
+					path: ["lights", k, "calibration"],
+					message: "Use calibration or cctOffsetK, not both",
+				});
+		}
 		for (const [k, g] of Object.entries(c.groups))
 			g.lights.forEach((l, i) => {
 				check(Object.hasOwn(c.lights, l), ["groups", k, "lights", i]);
@@ -215,6 +230,13 @@ export const config = z
 			}
 	});
 export type Config = z.infer<typeof config>;
+// A light's calibration from config: its own, or its legacy offset as one
+// point.
+export const configCalibration = (
+	l:
+		| { calibration?: Calibration | undefined; cctOffsetK?: number | undefined }
+		| undefined,
+): Calibration => l?.calibration ?? legacy(l?.cctOffsetK);
 export function bind(c: Config, remote: string, button: string) {
 	const value = c.remotes[remote]?.[button];
 	function resolve(a: Action) {

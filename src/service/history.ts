@@ -3,6 +3,7 @@
 // and the moments worth a tick. Small enough to persist with the state file,
 // so a restart doesn't blank the day. Time comes in with each call.
 import { z } from "zod";
+import { summary } from "../core/calibration";
 import type { Decision } from "./session";
 
 export const periodKinds = ["held", "paused", "sleep", "offline"] as const;
@@ -281,7 +282,7 @@ function changes(d: Decision, flags: Flags, before: Last, on: boolean): Tick[] {
 		]);
 	if (d.event === "external") out.push(["ev", "Set outside Gnomon"]);
 	if (d.event === "calibrate")
-		out.push(["cal", `Calibrated to ${signed(d.offsetK ?? 0)}`]);
+		out.push(["cal", `Calibrated to ${summary(d.calibration ?? {}, signed)}`]);
 	if (d.event === "availability" && flags.offline)
 		out.push(["bad", "Went offline"]);
 	else if (d.event === "availability" && before && !before.on && on)

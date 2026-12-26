@@ -116,7 +116,9 @@ test("runtime calibration queues immediately and survives restart", () =>
 			{ ...sample.header, saved: loadState(path) },
 			() => undefined,
 		);
-		expect(next.c.states.get("Lamp")?.cctOffsetK).toBe(150);
+		expect(next.c.states.get("Lamp")?.calibration).toEqual({
+			2700: { warmthK: 150 },
+		});
 		expect(next.c.states.get("Lamp")?.desired).toEqual(
 			c.states.get("Lamp")?.desired,
 		);
@@ -147,7 +149,8 @@ test("legacy names migrate to IEEE and survive a rename before discovery", () =>
 		first.receive(devices, [{ friendly_name: "Lamp", ieee_address: "addr" }]);
 		const h = structuredClone(sample.header);
 		h.saved = JSON.parse(serialize(first));
-		expect(h.saved.offsets).toEqual({ addr: 100 });
+		expect(h.saved.offsets).toBeUndefined();
+		expect(h.saved.calibrations).toEqual({ addr: { 2700: { warmthK: 100 } } });
 		h.config.lights = {
 			New: h.config.lights["Lamp"] as NonNullable<typeof h.config.lights.Lamp>,
 		};
@@ -156,10 +159,54 @@ test("legacy names migrate to IEEE and survive a rename before discovery", () =>
 		next.receive("gnomon/pause/state", "OFF", true);
 		next.announce();
 		expect(sent).toContainEqual(["gnomon/pause/state", "ON", true]);
-		expect(JSON.parse(serialize(next)).offsets.addr).toBe(100);
+		expect(JSON.parse(serialize(next)).calibrations.addr).toEqual({
+			2700: { warmthK: 100 },
+		});
 		next.receive(devices, [{ friendly_name: "New", ieee_address: "addr" }]);
 		expect(next.states.get("New")).toMatchObject({
-			cctOffsetK: 100,
+			calibration: { 2700: { warmthK: 100 } },
 			overrides: { kelvin: { value: 2700 } },
 		});
 	}));
+test("saved offsets load as one-point calibrations, once", () =>
+	temporary((path) => {
+		saveState(
+			path,
+			JSON.stringify({
+				switches: {},
+				lights: {},
+				offsets: { Lamp: -150, Other: 50 },
+				calibrations: { Other: { 3500: { warmthK: 25 } } },
+			}),
+		);
+		const first = loadState(path);
+		expect(first.migrated).toBe(true);
+		expect(first.offsets).toBeUndefined();
+		// A light with both keeps its calibration.
+		expect(first.calibrations).toEqual({
+			Lamp: { 2700: { warmthK: -150 } },
+			Other: { 3500: { warmthK: 25 } },
+		});
+		const { c } = session({ ...sample.header, saved: first }, () => undefined);
+		expect(c.states.get("Lamp")?.calibration).toEqual({
+			2700: { warmthK: -150 },
+		});
+		saveState(path, serialize(c));
+		const second = loadState(path);
+		expect(second.migrated).toBeUndefined();
+		expect(second.calibrations).toEqual(first.calibrations);
+		expect(JSON.parse(readFileSync(path, "utf8")).offsets).toBeUndefined();
+	}));
+test("a capture header with offsets still restores them", () => {
+	const { c } = session(
+		{
+			...sample.header,
+			saved: { switches: {}, lights: {}, offsets: { Lamp: 100 } },
+		},
+		() => undefined,
+	);
+	expect(c.states.get("Lamp")?.calibration).toEqual({ 2700: { warmthK: 100 } });
+	expect(JSON.parse(serialize(c)).calibrations).toEqual({
+		Lamp: { 2700: { warmthK: 100 } },
+	});
+});

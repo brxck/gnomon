@@ -1,24 +1,33 @@
 // Calibration writes from the light sheet and the match sheet. Each light
-// keeps the value the user last chose; writes are coalesced so a held
-// button or a dragged slider sends a few per second at most.
+// keeps the calibration the user last chose; writes are coalesced per
+// light and anchor, so a held button or a dragged slider sends a few per
+// second at most.
 import { type Signal, signal } from "@preact/signals";
+import {
+	type Calibration,
+	edit,
+	type Point,
+	WARMTH_LIMIT_K,
+} from "../../core/calibration";
 import { resetCalibration, setCalibration, setWhiteVia } from "./api";
 import { coalesce } from "./coalesce";
 import type { Light } from "./format";
 import type { Store } from "./store";
 
+// One anchor's point, as sent.
+export type Edit = { atK: number } & Point;
+export type Write = Edit | "reset";
 export type Cal = {
-	// The offset the user chose, until the service has it.
-	want: number | null;
-	// The offset last saved from here, to tell when the light has it.
-	last: number | null;
+	// The calibration the user chose, until the service has it.
+	want: Calibration | null;
+	// The calibration last saved from here, to tell when the light has it.
+	last: Calibration | null;
 	phase: "idle" | "sending" | "sent" | "error";
 	error: string;
 	// The write that failed, to retry as it was.
 	failed: Write | null;
 	at: number;
 };
-type Write = number | "reset";
 const IDLE: Cal = {
 	want: null,
 	last: null,
@@ -35,6 +44,7 @@ type White = {
 	error: string;
 };
 const WHITE_IDLE: White = { want: null, phase: "idle", error: "" };
+const STEP_K = 25;
 
 // The last light written from a room, for "Floor lamp sent 2 s ago".
 export const lastSent = signal<{ id: string; at: number } | null>(null);
@@ -42,6 +52,8 @@ export const lastSent = signal<{ id: string; at: number } | null>(null);
 export function createCalibrator(store: Store) {
 	const cals = new Map<string, Signal<Cal>>();
 	const writers = new Map<string, ReturnType<typeof coalesce<Write>>>();
+	// The newest write per light: only its answer settles the light.
+	const newest = new Map<string, Write>();
 	function cal(id: string) {
 		let s = cals.get(id);
 		if (!s) {
@@ -67,14 +79,13 @@ export function createCalibrator(store: Store) {
 			const result = await write(id, value);
 			const light = store.lights.get(id);
 			if (light) light.value = result;
-			const now = c.peek();
 			// A newer choice is still on its way; leave it sending.
-			if (now.want !== (value === "reset" ? result.cctOffsetK : value)) return;
+			if (newest.get(id) !== value) return;
 			const at = Date.now();
 			c.value = {
-				...now,
+				...c.peek(),
 				want: null,
-				last: result.cctOffsetK,
+				last: result.calibration,
 				phase: "sent",
 				error: "",
 				failed: null,
@@ -90,38 +101,48 @@ export function createCalibrator(store: Store) {
 			};
 		}
 	}
-	function writer(id: string) {
-		let w = writers.get(id);
+	function push(id: string, value: Write) {
+		const key = `${id}\n${value === "reset" ? "reset" : value.atK}`;
+		let w = writers.get(key);
 		if (!w) {
-			w = coalesce<Write>((value) => send(id, value));
-			writers.set(id, w);
+			w = coalesce<Write>((v) => send(id, v));
+			writers.set(key, w);
 		}
-		return w;
+		newest.set(id, value);
+		w.push(value);
+	}
+	const pending = (id: string) =>
+		[...writers].some(([key, w]) => key.startsWith(`${id}\n`) && w.pending);
+	// The calibration to show: the user's choice, else the light's own.
+	const calibration = (l: Light) => cal(l.id).value.want ?? l.calibration;
+	function set(l: Light, atK: number, patch: Point) {
+		const next = edit(calibration(l), atK, patch, l.anchorsK);
+		cal(l.id).value = { ...cal(l.id).peek(), want: next, phase: "sending" };
+		push(l.id, { ...next[atK], atK });
 	}
 	return {
 		cal,
-		// The offset to show: the user's choice, else the light's own.
-		offset(l: Light) {
-			return cal(l.id).value.want ?? l.cctOffsetK;
-		},
-		set(id: string, value: number) {
-			const v = Math.max(-1000, Math.min(1000, Math.round(value / 25) * 25));
-			cal(id).value = { ...cal(id).peek(), want: v, phase: "sending" };
-			writer(id).push(v);
+		calibration,
+		// Warmth at an anchor, in 25 K steps within the page's limit.
+		setWarmth(l: Light, atK: number, value: number) {
+			const k = Math.round(value / STEP_K) * STEP_K;
+			set(l, atK, {
+				warmthK: Math.max(-WARMTH_LIMIT_K, Math.min(WARMTH_LIMIT_K, k)),
+			});
 		},
 		reset(l: Light) {
 			cal(l.id).value = {
 				...cal(l.id).peek(),
-				want: l.cctOffsetKConfig,
+				want: l.calibrationConfig,
 				phase: "sending",
 			};
-			writer(l.id).push("reset");
+			push(l.id, "reset");
 		},
 		retry(id: string) {
 			const c = cal(id).peek();
 			if (c.failed === null) return;
 			cal(id).value = { ...c, phase: "sending" };
-			writer(id).push(c.failed);
+			push(id, c.failed);
 		},
 		white,
 		// White via colour: on as the light has it, or as the user chose.
@@ -153,7 +174,7 @@ export function createCalibrator(store: Store) {
 		// Forget choices once nothing is on its way, so the sheets show the
 		// service's values next time.
 		forget() {
-			for (const [id, c] of cals) if (!writers.get(id)?.pending) c.value = IDLE;
+			for (const [id, c] of cals) if (!pending(id)) c.value = IDLE;
 			for (const w of whites.values())
 				if (w.peek().phase === "error") w.value = WHITE_IDLE;
 		},

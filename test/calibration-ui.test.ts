@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { calibrated as core } from "../src/core";
+import { legacy } from "../src/core/calibration";
 import { coalesce } from "../src/service/ui/coalesce";
 import {
 	calibrated,
@@ -39,29 +40,32 @@ test("kelvin swatches run warm to cool and stay light", () => {
 	expect(cool[2]).toBeGreaterThan(cool[0]);
 });
 
-test("the page's calibration matches the reducer's", () => {
-	for (const k of [1800, 2200, 2700, 4000, 6500])
-		for (const o of [-500, -150, 0, 100, 1000])
-			expect(calibrated(k, o, [2200, 6500])).toBeCloseTo(
-				core(k, o, [2200, 6500]),
-				6,
-			);
-	expect(calibrated(2700, -150, [2000, 6500])).toBeCloseTo(2550, 6);
+test("the page's calibration is the reducer's", () => {
+	expect(calibrated).toBe(core);
+	expect(calibrated(2700, legacy(-150), [2000, 6500])).toBeCloseTo(2550, 6);
 });
 
 test("the bulb limit says which end and where the correction returns", () => {
-	expect(calibrationLimit(2700, -150, [2000, 6500])).toBeNull();
-	const warm = calibrationLimit(2200, -100, [2200, 4000]);
+	expect(calibrationLimit(2700, legacy(-150), [2000, 6500])).toBeNull();
+	const warm = calibrationLimit(2200, legacy(-100), [2200, 4000]);
 	expect(warm?.end).toBe("warmest");
 	expect(warm?.gets).toBeCloseTo(2200, 6);
 	// At the return point the full correction just fits.
 	const back = warm?.returns ?? 0;
-	expect(calibrated(back, -100, [2200, 4000])).toBeCloseTo(2200, 3);
+	expect(calibrated(back, legacy(-100), [2200, 4000])).toBeCloseTo(2200, 3);
 	expect(Math.round(back / 10) * 10).toBe(2270);
-	const cool = calibrationLimit(6000, 300, [2200, 6500]);
+	const cool = calibrationLimit(6000, legacy(300), [2200, 6500]);
 	expect(cool?.end).toBe("coolest");
-	expect(calibrated(cool?.returns ?? 0, 300, [2200, 6500])).toBeCloseTo(
+	expect(calibrated(cool?.returns ?? 0, legacy(300), [2200, 6500])).toBeCloseTo(
 		6500,
+		3,
+	);
+	// Across anchors, the return point is where the blend just fits.
+	const blend = { 2200: { warmthK: -100 }, 3500: { warmthK: -300 } };
+	const multi = calibrationLimit(2300, blend, [2200, 4000]);
+	expect(multi?.end).toBe("warmest");
+	expect(calibrated(multi?.returns ?? 0, blend, [2200, 4000])).toBeCloseTo(
+		2200,
 		3,
 	);
 	expect(offsetWord(-150)).toBe("Runs cool");

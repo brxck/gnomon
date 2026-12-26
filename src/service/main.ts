@@ -23,7 +23,7 @@ const file: unknown = await Bun.file(Bun.argv[2] ?? "config.json").json();
 const seed = config.parse(file);
 const path = seed.stateFile ?? "gnomon-state.json";
 // Settings saved from the UI ride in the state file, over config.json.
-const { overlay: saved, ...state } = loadState(path);
+const { overlay: saved, migrated, ...state } = loadState(path);
 const edits = new Settings(file, saved);
 const settings = edits.config;
 const readClock = clock(settings);
@@ -67,6 +67,8 @@ const { c: service, run } = session(
 const save = (history: boolean) => serialize(service, history, edits.stored);
 let previous = save(false);
 let historySaved = Date.now();
+// An older state file is written back in this version's shape at once.
+if (migrated) saveState(path, save(true));
 function dispatch(input: Input) {
 	const frame = run(Date.now(), input);
 	if (input.type !== "flush" || frame.decisions.length) {

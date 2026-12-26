@@ -219,9 +219,9 @@ Each gnomon/target_LIGHT/state sensor exposes kelvin and brightnessPct.
 Open `http://127.0.0.1:8080/` for the live status page: the curve now and
 what's coming up, a card per room with its mode and lights, and recent
 events. Tap a light for its sheet: curve and light values, any hold and
-who set it, and colour calibration with Warmer and Cooler steps. A room's
-mode menu has Match colours…, which lists the room's lights side by side
-with their offsets. Sheets have their own links, `#/status/light/Lamp` and
+who set it, and colour calibration with Warmer and Cooler steps at the
+anchor nearest the curve. A room's mode menu has Match colours…, which
+lists the room's lights side by side with their corrections. Sheets have their own links, `#/status/light/Lamp` and
 `#/status/match/zone`. It updates over the event stream below, and a banner shows when
 the stream or the MQTT broker is down. Changing a mode needs the token if
 one is set; the page asks for it after the first refused write and keeps it
@@ -255,8 +255,15 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   buffering. Reconnecting gets a fresh snapshot.
 - `PUT /api/mode` takes JSON like `{"room":"zone","mode":"sleep"}`. Omit room
   to set every room. Modes are `following`, `sleep` and `paused`.
-- `PUT /api/calibration` and the legacy `/calibration` accept 25 K steps,
-  capped at ±1,000 K. `DELETE /api/calibration/Lamp` restores the config value.
+- `PUT /api/calibration` takes `{"light":"Lamp","atK":2200,"warmthK":-50}`:
+  the correction at one of the light's `anchorsK`, capped at ±1,000 K. The
+  first edit fills the light's other anchors from its current blend. A
+  result that would make a warmer target come out cooler is refused with
+  422 and the reason. The older `{"light":"Lamp","cctOffsetK":-150}` (25 K
+  steps, also on the legacy `/calibration`) sets the one-point form.
+  `DELETE /api/calibration/Lamp` restores the config value. Lights carry
+  `calibration`, config's `calibrationConfig`, their `anchorsK` and
+  `correctionNow`, the warmth at the current target.
 - `PUT /api/white` takes `{"light":"Lamp","ctVia":"xy"}` or `"ct"` and
   accepts optional booleans `redderWhites` and `extendWhite`. It returns the light record. `caps.ctVia` is the mode in use and
   `ctViaConfig` is config's. `"xy"` is refused for lights that can't take it.
@@ -464,29 +471,53 @@ reaching the service are unobservable.
 
 ### Calibrating a light
 
-Set `lights.Lamp.cctOffsetK` to **−150** if Lamp runs cool and needs a
-warmer command. At 2,700 K this asks for 2,550 K. Positive values cool the
-command. The default is zero. The allowed range is −1,700 through +7,300 K
-so the reference command stays within 1,000–10,000 K.
+A light can carry a warmth correction at up to a few anchor temperatures.
+Keys are kelvin; `warmthK` is how far to move the command at that anchor.
+Negative values warm it, for a light that runs cool:
 
-Gnomon adds the same mired difference at every point on the curve,
-including sleep and off-state staging, then limits the target to the bulb's
-range. Different offsets split automatic group sends. Manual colour
-holds remain absolute.
+```json
+"lights": {
+  "Lamp": {
+    "calibration": {
+      "2200": { "warmthK": -50 },
+      "3500": { "warmthK": 25 },
+      "5000": { "warmthK": 150 }
+    }
+  }
+},
+"calibration": { "anchorsK": [2200, 3500, 5000] }
+```
+
+Each point is a mired shift at its anchor. Between anchors Gnomon blends
+the shifts linearly in mired, and beyond the outer anchors it holds the end
+value, at every point on the curve including sleep and off-state staging.
+Then it limits the target to the bulb's range. Neighbouring points may
+differ by at most half the mired gap between them, so a warmer target never
+comes out cooler.
+
+`calibration.anchorsK` (default 2,200, 3,500 and 5,000 K) is where the page
+offers corrections. Anchors outside a light's range move to its ends, and
+repeats merge. Stored points stay where they are if the anchors change.
+
+`cctOffsetK` still works and means the one point at 2,700 K: **−150**
+asks for 2,550 K at 2,700 K and the same mired shift everywhere. Setting
+both on one light is an error. Different calibrations split automatic
+group sends. Manual colour holds remain absolute.
 
 Tune a light on the loopback status server with a JSON request:
 
 ```sh
-curl -X PUT http://127.0.0.1:8080/calibration \
+curl -X PUT http://127.0.0.1:8080/api/calibration \
   -H 'Content-Type: application/json' \
-  -d '{"light":"Lamp","cctOffsetK":-150}'
+  -d '{"light":"Lamp","atK":2200,"warmthK":-50}'
 ```
 
-The response contains the updated light state. GET /api/status exposes the same
-`cctOffsetK` and `desired.kelvin` under `lights.Lamp`. Changes queue immediately
+The response contains the updated light record. Changes queue immediately
 under the usual pause, availability, manual hold, staging and radio limits.
-Runtime values persist in the state file and take precedence over config.
-Send zero to disable correction.
+Runtime values persist in the state file under `calibrations`, by device
+address, and take precedence over config. A state file from an older
+version, with `offsets`, is read as one-point calibrations and written back
+in the new shape.
 
 ## License
 

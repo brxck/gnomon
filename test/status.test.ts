@@ -105,6 +105,12 @@ test("holds name the remote that set them, through a restart", () => {
 	const masked = privacy().header({ ...header, saved });
 	const by = Object.values(masked.saved.lights)[0]?.brightnessPct?.by;
 	expect(by).toMatch(/^d-[0-9a-f]{16}$/);
+	// Saved calibrations are keyed by device too.
+	const calibrated = privacy().header({
+		...header,
+		saved: { ...saved, calibrations: { Lamp: { 2200: { warmthK: -50 } } } },
+	});
+	expect(JSON.stringify(calibrated.saved.calibrations)).not.toContain("Lamp");
 });
 
 test("a set from outside Gnomon has no name", () => {

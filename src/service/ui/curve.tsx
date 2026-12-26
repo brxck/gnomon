@@ -3,6 +3,7 @@
 // at the scrubbed time, and the profile's settings, editable in place.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { warmthAt } from "../../core/calibration";
 import { whiteRange } from "../../core/xy";
 import type { Profile } from "../../curve";
 import type { Events } from "../status";
@@ -14,6 +15,7 @@ import {
 	dateLabel,
 	fmtK,
 	hhmm,
+	isCalibrated,
 	K,
 	kelvinRGB,
 	type Moments,
@@ -385,17 +387,17 @@ function Calibrated(p: { lights: LightView[]; at: number; v: Point }) {
 				<thead>
 					<tr>
 						<th scope="col">Light</th>
-						<th scope="col">Offset</th>
+						<th scope="col">Correction</th>
 						<th scope="col">Gets</th>
 					</tr>
 				</thead>
 				<tbody>
 					{p.lights.map((l) => {
-						const k = calibrated(p.v.kelvin, l.cctOffsetK, whiteRange(l.caps));
+						const k = calibrated(p.v.kelvin, l.calibration, whiteRange(l.caps));
 						return (
 							<tr key={l.id}>
 								<td>{l.id}</td>
-								<td class="v">{signed(l.cctOffsetK)}</td>
+								<td class="v">{signed(warmthAt(p.v.kelvin, l.calibration))}</td>
 								<td class="v">
 									<Swatch k={k} b={p.v.brightnessPct} />
 									{K(k)}
@@ -487,7 +489,7 @@ export function CurvePage({ store }: { store: Store }) {
 	const lights = roomsOf(name)
 		.flatMap((r) => r.lights)
 		.flatMap((id) => store.lights.get(id)?.value ?? [])
-		.filter((l) => l.cctOffsetK !== 0);
+		.filter(isCalibrated);
 	return (
 		<>
 			<div class="report-head">

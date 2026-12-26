@@ -85,6 +85,8 @@ export function privacy() {
 			delete h.saved.overlay;
 			delete h.saved.history;
 			if (h.saved.offsets) h.saved.offsets = keys(h.saved.offsets);
+			if (h.saved.calibrations)
+				h.saved.calibrations = keys(h.saved.calibrations);
 			if (h.saved.vias) h.saved.vias = keys(h.saved.vias);
 			h.saved.lights = keys(h.saved.lights);
 			for (const l of Object.values(h.saved.lights))

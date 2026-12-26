@@ -188,7 +188,7 @@ test("rows and recent events read as the design describes", () => {
 				event: "calibrate",
 				reasons: [],
 				sleep: false,
-				offsetK: -150,
+				calibration: { 2700: { warmthK: -150 } },
 			},
 		],
 		() => "living_room",

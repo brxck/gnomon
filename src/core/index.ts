@@ -1,4 +1,5 @@
-import { clamp, type Profile, type Sun, target, type Values } from "../curve";
+import { type Profile, type Sun, target, type Values } from "../curve";
+import { type Calibration, calibrated } from "./calibration";
 import type { Caps, CtVia, WhiteOptions } from "./config";
 import { extendsWhite, useXy, whiteRange } from "./xy";
 export const axes = ["brightnessPct", "kelvin"] as const;
@@ -12,17 +13,9 @@ export type Command = Patch & {
 };
 export const graceMs = 30000;
 type Report = Patch & { mode?: string; offLocus?: boolean; on: boolean };
-export function calibrated(
-	k: number,
-	offsetK: number,
-	[low, high]: Caps["kelvin"],
-) {
-	if (!offsetK) return clamp(k, low, high);
-	const delta = 1e6 / (2700 + offsetK) - 1e6 / 2700;
-	return 1e6 / clamp(1e6 / k + delta, 1e6 / high, 1e6 / low);
-}
+export { calibrated };
 export type Event =
-	| { type: "calibrate"; cctOffsetK: number }
+	| { type: "calibrate"; calibration: Calibration }
 	// Send white as colour temperature or as xy from now on.
 	| { type: "via"; ctVia: CtVia; options?: WhiteOptions }
 	| { type: "tick"; minute: number; sun: Sun }
@@ -44,7 +37,7 @@ export type Event =
 	  }
 	| { type: "sent"; command: Command };
 export type State = {
-	cctOffsetK: number;
+	calibration: Calibration;
 	caps: Caps;
 	sentXy?: boolean;
 	profile: Profile;
@@ -84,11 +77,11 @@ export function initial(
 	caps: Caps,
 	minute: number,
 	sun: Sun,
-	cctOffsetK = 0,
+	calibration: Calibration = {},
 	holdTtlMs = 43200000,
 ): State {
 	const desired = target(profile, minute, sun);
-	desired.kelvin = calibrated(desired.kelvin, cctOffsetK, whiteRange(caps));
+	desired.kelvin = calibrated(desired.kelvin, calibration, whiteRange(caps));
 	return {
 		profile,
 		caps,
@@ -97,7 +90,7 @@ export function initial(
 		sleep: false,
 		available: true,
 		desired,
-		cctOffsetK,
+		calibration,
 		lastReport: -Infinity,
 		claims: {},
 		overrides: {},
@@ -184,7 +177,7 @@ export function reduce(
 	let user: Command | undefined;
 	switch (e.type) {
 		case "calibrate":
-			s.cctOffsetK = e.cctOffsetK;
+			s.calibration = e.calibration;
 			break;
 		case "via":
 			// Set with the state above, so the checks below use it.
@@ -384,8 +377,9 @@ export function reduce(
 	return done(stage ? "pre-stage" : "drift", cmd);
 }
 
-function colourOffset(s: State, manual: Partial<Values>) {
-	return manual.kelvin === undefined ? s.cctOffsetK : 0;
+// Colour holds aren't shifted.
+function colourOffset(s: State, manual: Partial<Values>): Calibration {
+	return manual.kelvin === undefined ? s.calibration : {};
 }
 function desiredFor(s: State, manual: Partial<Values>, wake?: Values) {
 	return wake

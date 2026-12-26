@@ -1,5 +1,12 @@
 // Pure formatting and view-model helpers for the status page. No DOM here,
 // so tests can call them directly.
+import {
+	type Calibration,
+	calibrated,
+	shifted,
+	summary,
+	uncalibrated,
+} from "../../core/calibration";
 import type { Profile } from "../../curve";
 import type { Events, Status } from "../status";
 
@@ -154,7 +161,7 @@ export function row(l: Light, offset: number): Row {
 		heldK: !!hk,
 		swatch: colour ? (hk?.value ?? l.target.kelvin) : l.target.kelvin,
 		dim: false,
-		cal: l.cctOffsetK ? `Calibrated ${signed(l.cctOffsetK)}` : "",
+		cal: isCalibrated(l) ? `Calibrated ${signed(l.correctionNow.warmthK)}` : "",
 	};
 	const gone = { b: "—", k: "—", swatch: null, dim: true, heldB: false };
 	switch (l.status) {
@@ -373,8 +380,8 @@ export function recent(
 				key: keyOf(e),
 				at: e.at,
 				icon: "cal",
-				text: `${e.id} calibrated to ${signed(e.offsetK ?? 0)}`,
-				why: "Re-sent with the new offset",
+				text: `${e.id} calibrated to ${summary(e.calibration ?? {}, (n) => signed(n))}`,
+				why: "Re-sent with the new calibration",
 			});
 		else if (e.event === "availability") {
 			if (e.reasons.includes("unavailable"))
@@ -406,36 +413,26 @@ export function recent(
 		.map(({ key, at, icon, text, why }) => ({ key, at, icon, text, why }));
 }
 
-// Calibration, as in src/core: cctOffsetK is defined at 2,700 K and applied
-// as the same mired shift along the curve, then limited to the bulb's range.
-export const REF_K = 2700;
-const shift = (offsetK: number) => 1e6 / (REF_K + offsetK) - 1e6 / REF_K;
-export const shifted = (k: number, offsetK: number) =>
-	1e6 / (1e6 / k + shift(offsetK));
-export function calibrated(
-	k: number,
-	offsetK: number,
-	[low, high]: readonly [number, number],
-) {
-	return 1e6 / clamp(1e6 / shifted(k, offsetK), 1e6 / high, 1e6 / low);
-}
+// Calibration is src/core's, so the page shows what the reducer sends.
+export { calibrated, shifted };
+export const isCalibrated = (l: Light) => Object.keys(l.calibration).length > 0;
 export const offsetWord = (o: number) =>
 	o === 0 ? "Not calibrated" : o < 0 ? "Runs cool" : "Runs warm";
 // When the bulb's range cuts the correction short: which end, what it gets
 // and the curve target where the full correction returns.
 export function calibrationLimit(
 	k: number,
-	offsetK: number,
+	c: Calibration,
 	range: readonly [number, number],
 ) {
-	const want = shifted(k, offsetK);
-	const gets = calibrated(k, offsetK, range);
+	const want = shifted(k, c);
+	const gets = calibrated(k, c, range);
 	if (Math.abs(1e6 / want - 1e6 / gets) < 0.5) return null;
 	const warm = want < gets;
 	const edge = warm ? range[0] : range[1];
 	return {
 		end: warm ? ("warmest" as const) : ("coolest" as const),
 		gets,
-		returns: 1e6 / (1e6 / edge - shift(offsetK)),
+		returns: uncalibrated(edge, c),
 	};
 }

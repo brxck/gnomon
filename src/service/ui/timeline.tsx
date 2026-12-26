@@ -10,6 +10,7 @@ import {
 	fmtK,
 	hasColour,
 	hhmm,
+	isCalibrated,
 	type Light,
 	mainProfile,
 	roomName,
@@ -36,9 +37,7 @@ const caps = (l: Light) =>
 			? `${fmtK(l.caps.kelvin[0])}–${fmtK(l.caps.kelvin[1])} K`
 			: "brightness only",
 		l.caps.execute_if_off ? "pre-stages" : "",
-		l.cctOffsetK
-			? `runs ${l.cctOffsetK < 0 ? "cool" : "warm"}, ${signed(l.cctOffsetK)}`
-			: "",
+		isCalibrated(l) ? `calibrated, ${signed(l.correctionNow.warmthK)} now` : "",
 	]
 		.filter(Boolean)
 		.join(" · ");
@@ -122,9 +121,12 @@ function Row(p: { store: Store; id: string }) {
 						<St kind="sleep" word="Sleep" />
 					</li>
 				) : null}
-				{l.cctOffsetK ? (
+				{isCalibrated(l) ? (
 					<li>
-						<St kind="cal" word={`Calibrated ${signed(l.cctOffsetK)}`} />
+						<St
+							kind="cal"
+							word={`Calibrated ${signed(l.correctionNow.warmthK)}`}
+						/>
 					</li>
 				) : null}
 				<li>
