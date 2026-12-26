@@ -54,6 +54,10 @@ const light = z.object({
 	anchorsK: z.array(n),
 	// The correction at the current curve target.
 	correctionNow: z.object({ warmthK: n, tint: n, levelPct: n }),
+	// A colour shown for Match colours, until a time.
+	preview: z.object({ kelvin: n, until: n }).nullable(),
+	// Its bridge model is in verifiedModels.
+	verified: bool,
 	// Config's white mode; caps.ctVia is the one in use.
 	ctViaConfig: ctVia,
 	saved: bool,
@@ -103,6 +107,12 @@ const house = z.object({
 	sun,
 	// Where the sun is now, in degrees: azimuth clockwise from north.
 	solar: z.object({ elevation: n, azimuth: n }),
+	// Calibration anchors and the Match colours preview, from config.
+	calibration: z.object({
+		anchorsK: z.array(n),
+		previewPct: n,
+		previewMinutes: n,
+	}),
 	curves: z.record(
 		str,
 		z.object({
@@ -367,6 +377,10 @@ export function snapshot(
 					},
 					ctViaConfig: config.capabilities.ctVia ?? "ct",
 					saved: c.calibrations.has(id),
+					preview: s.preview
+						? { kelvin: s.preview.kelvin, until: s.preview.until }
+						: null,
+					verified: c.config.verifiedModels.includes(c.models.get(id) ?? ""),
 					calibrationLimited:
 						!s.overrides.kelvin &&
 						(reciprocal < 1 / high || reciprocal > 1 / low),
@@ -390,6 +404,7 @@ export function snapshot(
 			curves,
 			mode: current(),
 			since: since(),
+			calibration: c.config.calibration,
 		},
 		rooms,
 		lights,

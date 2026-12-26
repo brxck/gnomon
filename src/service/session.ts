@@ -237,6 +237,15 @@ export type Input =
 	// A single offset, as older captures recorded it.
 	| { type: "calibrate"; light: string; cctOffsetK: number; reset?: boolean }
 	| { type: "via"; light: string; ctVia: CtVia; options?: WhiteOptions }
+	// A colour shown on these lights for comparison, or its end. Not saved.
+	| {
+			type: "preview";
+			lights: string[];
+			kelvin: number;
+			brightnessPct: number;
+			until: number;
+	  }
+	| { type: "preview"; lights: string[]; stop: true }
 	// Settings changed in the UI: the merged config to use from now on.
 	| { type: "config"; config: Config }
 	| {
@@ -288,6 +297,11 @@ export function session(
 		else c.calibrations.set(input.light, next);
 		c.pass(input.light, { type: "calibrate", calibration: next });
 	}
+	function preview(input: Extract<Input, { type: "preview" }>) {
+		const { lights, type, ...rest } = input;
+		for (const id of lights)
+			if (c.states.has(id)) c.pass(id, { type, ...rest });
+	}
 	return {
 		c,
 		run(at: number, input: Input): Frame {
@@ -299,6 +313,7 @@ export function session(
 			else if (input.type === "wake") c.setWake(input.room, input.changes);
 			else if (input.type === "mode") c.mode(input.mode, input.room);
 			else if (input.type === "calibrate") calibrate(input);
+			else if (input.type === "preview") preview(input);
 			else if (input.type === "via")
 				c.whiteVia(input.light, input.ctVia, input.options);
 			else if (input.type === "config") c.reconfigure(input.config);

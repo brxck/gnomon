@@ -53,6 +53,9 @@ export const calibrationSettings = z.strictObject({
 		.array(z.number().int().min(1000).max(10000))
 		.nonempty()
 		.default([...DEFAULT_ANCHORS_K]),
+	// Match colours shows each anchor at this brightness, for this long.
+	previewPct: z.number().min(1).max(100).default(60),
+	previewMinutes: z.number().positive().max(120).default(10),
 });
 export type CalibrationSettings = z.infer<typeof calibrationSettings>;
 

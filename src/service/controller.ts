@@ -445,8 +445,11 @@ export class Controller {
 		this.states.set(id, state);
 		let command = commands[0];
 		if (event.type !== "sent") {
+			// A preview was asked for on the page, so it shows, and is
+			// undone, even in a paused room.
 			const paused =
-				this.switches.get("pause") || !this.switches.get(`adapt_${l.room}`);
+				(this.switches.get("pause") || !this.switches.get(`adapt_${l.room}`)) &&
+				!reasons.some((r) => r === "preview" || r === "restore");
 			if (!command?.user && paused) {
 				command = undefined;
 				reasons.push("paused");

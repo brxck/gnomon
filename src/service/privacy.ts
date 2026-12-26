@@ -65,6 +65,7 @@ export function privacy() {
 		if (i.type === "mode" && i.room) i.room = hash(i.room);
 		if (i.type === "config") config(i.config);
 		if ("light" in i) i.light = hash(i.light);
+		if (i.type === "preview") i.lights = i.lights.map(hash);
 	}
 	return {
 		header(source: Header) {

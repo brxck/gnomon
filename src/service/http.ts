@@ -37,6 +37,15 @@ const calibrationWrite = z.union([
 		cctOffsetK: z.number().multipleOf(25).transform(limit),
 	}),
 ]);
+const name = z.string().min(1);
+const shown = { kelvin: z.number().int().min(1000).max(10000) };
+const stop = { stop: z.literal(true) };
+const previewWrite = z.union([
+	z.strictObject({ room: name, ...shown }),
+	z.strictObject({ light: name, ...shown }),
+	z.strictObject({ room: name, ...stop }),
+	z.strictObject({ light: name, ...stop }),
+]);
 const whiteVia = whiteOptions.extend({ light: z.string().min(1), ctVia });
 const encode = new TextEncoder();
 function encodeEvent<K extends keyof Events>(key: K, data: Events[K]) {
@@ -172,6 +181,42 @@ export async function serve(
 		dispatch({ type: "via", light: id, ctVia: via, options: choices });
 		return Response.json(read().lights[id]);
 	}
+	// Show a colour on a room's lights, or one light, for comparing them:
+	// each colour light that's on, at config's preview brightness and for
+	// its preview minutes. A stop ends it where it's showing.
+	function putPreview(body: unknown) {
+		const result = previewWrite.safeParse(body);
+		if (!result.success) return error(400);
+		const w = result.data;
+		const room = "room" in w ? w.room : undefined;
+		const one = "light" in w ? w.light : undefined;
+		if (room !== undefined && !Object.hasOwn(c.config.rooms, room))
+			return error(404);
+		if (one !== undefined && !c.states.has(one)) return error(404);
+		const ids = [...c.states].flatMap(([id, s]) => {
+			if (one !== undefined ? id !== one : c.config.lights[id]?.room !== room)
+				return [];
+			if ("stop" in w) return s.preview ? [id] : [];
+			const colour = s.caps.ctVia === "xy" || s.caps.colourModes.includes("ct");
+			return colour && s.available && s.confirmed?.on ? [id] : [];
+		});
+		if (ids.length) {
+			const { previewPct, previewMinutes } = c.config.calibration;
+			dispatch(
+				"stop" in w
+					? { type: "preview", lights: ids, stop: true }
+					: {
+							type: "preview",
+							lights: ids,
+							kelvin: w.kelvin,
+							brightnessPct: previewPct,
+							until: c.now() + previewMinutes * 60000,
+						},
+			);
+		}
+		const lights = read().lights;
+		return Response.json({ lights: ids.flatMap((id) => lights[id] ?? []) });
+	}
 	function putMode(body: unknown) {
 		const result = setMode.safeParse(body);
 		if (!result.success) return error(400);
@@ -201,6 +246,7 @@ export async function serve(
 			},
 		],
 		["/api/mode", putMode],
+		["/api/preview", putPreview],
 		["/api/white", white],
 	]);
 	async function handle(req: Request, requestServer: Bun.Server<undefined>) {
