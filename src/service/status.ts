@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { axes, type State } from "../core";
-import { capabilities, ctVia } from "../core/config";
+import {
+	anchorsFor,
+	point as calibrationPoint,
+	shiftAt,
+	warmthAt,
+} from "../core/calibration";
+import { capabilities, configCalibration, ctVia } from "../core/config";
 import { run, wake } from "../core/wake";
 import { whiteRange } from "../core/xy";
 import { position, profile, type Sun, target, times, values } from "../curve";
@@ -26,6 +32,7 @@ const sun = z.object({
 		})
 		.optional(),
 });
+const calibrationSchema = z.record(str, calibrationPoint);
 const point = values.partial().extend({ on: bool, mode: str.optional() });
 const light = z.object({
 	id: str,
@@ -38,8 +45,13 @@ const light = z.object({
 	target: values,
 	desired: values,
 	caps: capabilities,
-	cctOffsetK: n,
-	cctOffsetKConfig: n,
+	// The calibration in use, and config's, by anchor kelvin.
+	calibration: calibrationSchema,
+	calibrationConfig: calibrationSchema,
+	// The house's anchors, limited to this light's range.
+	anchorsK: z.array(n),
+	// The correction at the current curve target.
+	correctionNow: z.object({ warmthK: n }),
 	// Config's white mode; caps.ctVia is the one in use.
 	ctViaConfig: ctVia,
 	saved: bool,
@@ -104,7 +116,7 @@ const log = z.object({
 	id: str,
 	event: str,
 	reasons: z.array(str),
-	offsetK: n.optional(),
+	calibration: calibrationSchema.optional(),
 	sleep: bool,
 	command: z
 		.object({
@@ -222,13 +234,13 @@ export function entry(d: Decision): Events["log"] | undefined {
 		!(d.event === "report" && d.reasons.some((r) => r.endsWith(" inferred")))
 	)
 		return;
-	const { at, id, event, reasons, offsetK, sleep, command } = d;
+	const { at, id, event, reasons, calibration, sleep, command } = d;
 	return {
 		at,
 		id,
 		event,
 		reasons,
-		offsetK,
+		calibration,
 		sleep,
 		command: command && {
 			power: command.power,
@@ -328,7 +340,7 @@ export function snapshot(
 			const plain = target(s.profile, s.minute, s.sun, s.sleep);
 			const [low, high] = whiteRange(s.caps);
 			const reciprocal =
-				1 / raw.kelvin + (1 / (2700 + s.cctOffsetK) - 1 / 2700);
+				1 / raw.kelvin + shiftAt(raw.kelvin, s.calibration) / 1e6;
 			return [
 				id,
 				{
@@ -343,10 +355,14 @@ export function snapshot(
 					target: { brightnessPct: plain.brightnessPct, kelvin: raw.kelvin },
 					desired: s.desired,
 					caps: s.caps,
-					cctOffsetK: s.cctOffsetK,
-					cctOffsetKConfig: config.cctOffsetK ?? 0,
+					calibration: s.calibration,
+					calibrationConfig: configCalibration(config),
+					anchorsK: anchorsFor(c.config.calibration.anchorsK, [low, high]),
+					correctionNow: {
+						warmthK: Math.round(warmthAt(raw.kelvin, s.calibration)),
+					},
 					ctViaConfig: config.capabilities.ctVia ?? "ct",
-					saved: c.offsets.has(id),
+					saved: c.calibrations.has(id),
 					calibrationLimited:
 						!s.overrides.kelvin &&
 						(reciprocal < 1 / high || reciprocal > 1 / low),

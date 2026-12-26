@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { ctVia, whiteOptions } from "../core/config";
+import {
+	anchorsFor,
+	calibration,
+	edit as editCalibration,
+	legacy,
+	WARMTH_LIMIT_K,
+} from "../core/calibration";
+import { configCalibration, ctVia, whiteOptions } from "../core/config";
 import { edit } from "../core/wake";
+import { whiteRange } from "../core/xy";
 import { configApi } from "./config-api";
 import type { Controller } from "./controller";
 import type { Decision, Input } from "./session";
@@ -9,13 +17,21 @@ import { type Events, entry, mode, snapshot } from "./status";
 import index from "./ui/index.html";
 
 const setMode = z.strictObject({ room: z.string().min(1).optional(), mode });
-const calibration = z.strictObject({
-	light: z.string().min(1),
-	cctOffsetK: z
-		.number()
-		.multipleOf(25)
-		.transform((k) => Math.max(-1000, Math.min(1000, k))),
-});
+const limit = (k: number) =>
+	Math.round(Math.max(-WARMTH_LIMIT_K, Math.min(WARMTH_LIMIT_K, k)));
+const calibrationWrite = z.union([
+	// One anchor's correction. Axes left out keep their value.
+	z.strictObject({
+		light: z.string().min(1),
+		atK: z.number().int().min(1000).max(10000),
+		warmthK: z.number().transform(limit).optional(),
+	}),
+	// The single offset older pages sent: the one-point form.
+	z.strictObject({
+		light: z.string().min(1),
+		cctOffsetK: z.number().multipleOf(25).transform(limit),
+	}),
+]);
 const whiteVia = whiteOptions.extend({ light: z.string().min(1), ctVia });
 const encode = new TextEncoder();
 function encodeEvent<K extends keyof Events>(key: K, data: Events[K]) {
@@ -222,7 +238,7 @@ export async function serve(
 			dispatch({
 				type: "calibrate",
 				light: resetLight,
-				cctOffsetK: c.config.lights[resetLight]?.cctOffsetK ?? 0,
+				calibration: configCalibration(c.config.lights[resetLight]),
 				reset: true,
 			});
 			return Response.json(read().lights[resetLight]);
@@ -235,13 +251,43 @@ export async function serve(
 		if (put) return put(body);
 		if (path !== "/calibration" && path !== "/api/calibration")
 			return error(404);
-		const result = calibration.safeParse(body);
+		return putCalibration(body, path === "/calibration");
+	}
+	// A correction at one of the light's anchors, or a legacy single offset.
+	// A result that would reverse the curve is refused with the reason.
+	function putCalibration(body: unknown, legacyPath: boolean) {
+		const result = calibrationWrite.safeParse(body);
 		if (!result.success) return error(400);
 		const { light } = result.data;
-		if (!c.states.has(light)) return error(404);
-		dispatch({ type: "calibrate", ...result.data });
+		const state = c.states.get(light);
+		if (!state) return error(404);
+		let next = legacy(
+			"cctOffsetK" in result.data ? result.data.cctOffsetK : undefined,
+		);
+		if ("atK" in result.data) {
+			const { atK, light: _, ...patch } = result.data;
+			const anchors = anchorsFor(
+				c.config.calibration.anchorsK,
+				whiteRange(state.caps),
+			);
+			if (!anchors.includes(atK)) return error(400);
+			next = editCalibration(state.calibration, atK, patch, anchors);
+		}
+		const checked = calibration.safeParse(next);
+		if (!checked.success)
+			return Response.json(
+				{
+					error: 422,
+					errors: checked.error.issues.map((i) => ({
+						path: i.path.join("."),
+						message: i.message,
+					})),
+				},
+				{ status: 422 },
+			);
+		dispatch({ type: "calibrate", light, calibration: checked.data });
 		return Response.json(
-			path === "/calibration" ? c.states.get(light) : read().lights[light],
+			legacyPath ? c.states.get(light) : read().lights[light],
 		);
 	}
 	const hostname = options.hostname ?? "127.0.0.1";

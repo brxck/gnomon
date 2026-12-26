@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { calibrated } from "../core";
+import type { Calibration } from "../core/calibration";
 import { whiteRange } from "../core/xy";
 // Development server: the real controller and status page, driven by the
 // in-memory simulated house in real time. All names are fictional.
@@ -15,9 +16,22 @@ import { serve } from "./http";
 import { type Header, type Input, session } from "./session";
 import { Settings } from "./settings";
 
-const lights: [string, string, Partial<Model>, boolean, number?][] = [
+// A number is a legacy single offset; an object, corrections by anchor.
+const lights: [
+	string,
+	string,
+	Partial<Model>,
+	boolean,
+	(number | Calibration)?,
+][] = [
 	["Floor lamp", "living_room", white, true],
-	["Ceiling light", "living_room", color, true, -150],
+	[
+		"Ceiling light",
+		"living_room",
+		color,
+		true,
+		{ 2200: { warmthK: -150 }, 3500: { warmthK: -100 }, 5000: { warmthK: 50 } },
+	],
 	["Reading lamp", "living_room", white, true, 100],
 	["Kitchen ceiling", "kitchen", { kelvin: [2700, 6500] }, false],
 	["Counter strip", "kitchen", { colourModes: ["brightness"] }, true],
@@ -31,7 +45,9 @@ for (const [id, room, model, , offset] of lights) {
 	configured[id] = {
 		room,
 		coordinator: "radio",
-		cctOffsetK: offset ?? 0,
+		...(typeof offset === "object"
+			? { calibration: offset }
+			: { cctOffsetK: offset ?? 0 }),
 		capabilities: {
 			kelvin: m.kelvin,
 			colourModes: m.colourModes,
@@ -205,7 +221,7 @@ for (const [id, spec] of Object.entries(day)) {
 		const on = spec.on.some(([a, b]) => m >= a && m < b);
 		const held = !!spec.hold && m >= spec.hold[0] && m < spec.hold[1];
 		const t = target(s.profile, m, s.sun);
-		const k = calibrated(t.kelvin, s.cctOffsetK, whiteRange(s.caps));
+		const k = calibrated(t.kelvin, s.calibration, whiteRange(s.caps));
 		const brightnessPct = held
 			? id === "Desk lamp"
 				? 40

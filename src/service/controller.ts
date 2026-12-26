@@ -1,8 +1,10 @@
 import { type Command, type Event, initial, reduce, type State } from "../core";
+import { type Calibration, same } from "../core/calibration";
 import {
 	type Caps,
 	type Config,
 	type CtVia,
+	configCalibration,
 	type WhiteOptions,
 	xyWhite,
 } from "../core/config";
@@ -169,7 +171,8 @@ export class Controller {
 		}
 	}
 	states = new Map<string, State>();
-	offsets = new Map<string, number>();
+	// Calibrations the page saved, over config's.
+	calibrations = new Map<string, Calibration>();
 	// White via colour, where the page set it apart from config.
 	whiteOverrides = new Map<string, WhiteOptions>();
 	vias = new Map<string, CtVia>();
@@ -230,7 +233,7 @@ export class Controller {
 					{ ...l.capabilities, execute_if_off: false },
 					minute,
 					sun,
-					l.cctOffsetK,
+					configCalibration(l),
 					config.holdTtlMs,
 				),
 			);
@@ -418,7 +421,7 @@ export class Controller {
 			at: now,
 			id,
 			event: event.type,
-			offsetK: event.type === "calibrate" ? event.cctOffsetK : undefined,
+			calibration: event.type === "calibrate" ? event.calibration : undefined,
 			reasons,
 			target: state.desired,
 			reported: state.confirmed,
@@ -884,7 +887,7 @@ export class Controller {
 							const state = this.states.get(m);
 							return (
 								state &&
-								state.cctOffsetK === this.states.get(id)?.cctOffsetK &&
+								same(state.calibration, sender?.calibration ?? {}) &&
 								JSON.stringify(state.desired) ===
 									JSON.stringify(this.states.get(id)?.desired) &&
 								!Object.keys(state.overrides).length &&

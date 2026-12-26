@@ -70,11 +70,12 @@ export const setMode = (
 	room?: string,
 ): Promise<Events["room"] | Events["house"]> =>
 	send("PUT", "/api/mode", room ? { room, mode } : { mode });
+// One anchor's correction; the service fills in the light's other anchors.
 export const setCalibration = (
 	light: string,
-	cctOffsetK: number,
+	point: { atK: number; warmthK?: number | undefined },
 ): Promise<Events["light"]> =>
-	send("PUT", "/api/calibration", { light, cctOffsetK });
+	send("PUT", "/api/calibration", { light, ...point });
 export const resetCalibration = (light: string): Promise<Events["light"]> =>
 	send("DELETE", `/api/calibration/${encodeURIComponent(light)}`);
 export const setWhiteVia = (

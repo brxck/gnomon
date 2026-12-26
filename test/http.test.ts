@@ -62,12 +62,54 @@ test("guards reads and writes, validates offsets and removes saved values", asyn
 		expect(
 			(await write("/calibration", { light: "Lamp", cctOffsetK: 2000 })).status,
 		).toBe(200);
-		expect(c.offsets.get("Lamp")).toBe(1000);
+		expect(c.calibrations.get("Lamp")).toEqual({ 2700: { warmthK: 1000 } });
 		expect(await (await write(`${path}/Lamp`)).json()).toMatchObject({
 			saved: false,
-			cctOffsetK: 125,
+			calibration: { 2700: { warmthK: 125 } },
+			calibrationConfig: { 2700: { warmthK: 125 } },
 		});
-		expect(JSON.parse(serialize(c)).offsets).toBeUndefined();
+		expect(JSON.parse(serialize(c)).calibrations).toBeUndefined();
+	} finally {
+		await api.stop();
+	}
+});
+test("writes at an anchor fill the others and refuse a reversal", async () => {
+	const { api, write, c } = await setup();
+	try {
+		const path = "/api/calibration";
+		// Not one of this light's anchors.
+		expect((await write(path, { light: "Lamp", atK: 2700 })).status).toBe(400);
+		expect(
+			(await write(path, { light: "Lamp", atK: 2200, cctOffsetK: 25 })).status,
+		).toBe(400);
+		const res = await write(path, { light: "Lamp", atK: 2200, warmthK: -75 });
+		expect(res.status).toBe(200);
+		const body = await res.json();
+		expect(Object.keys(body.calibration).sort()).toEqual([
+			"2200",
+			"3500",
+			"5000",
+		]);
+		expect(body.calibration["2200"]).toEqual({ warmthK: -75 });
+		// The others keep what config's +125 K at 2,700 K gave there.
+		expect(body.calibration["5000"].warmthK).toBeGreaterThan(125);
+		expect(body.saved).toBe(true);
+		expect(body.anchorsK).toEqual([2200, 3500, 5000]);
+		const steep = await write(path, {
+			light: "Lamp",
+			atK: 3500,
+			warmthK: -1000,
+		});
+		expect(steep.status).toBe(422);
+		expect((await steep.json()).errors[0].message).toBe(
+			"Too far from the neighbouring anchor",
+		);
+		expect(c.calibrations.get("Lamp")?.["3500"]).toEqual(
+			body.calibration["3500"],
+		);
+		expect(JSON.parse(serialize(c)).calibrations.Lamp).toEqual(
+			body.calibration,
+		);
 	} finally {
 		await api.stop();
 	}
@@ -103,7 +145,9 @@ test("events follow reports, writes and broker loss", async () => {
 		});
 		expect((await next("light")).reported.on).toBe(true);
 		await write("/api/calibration", { light: "Lamp", cctOffsetK: -50 });
-		expect((await next("light")).cctOffsetK).toBe(-50);
+		expect((await next("light")).calibration).toEqual({
+			2700: { warmthK: -50 },
+		});
 		await write("/api/mode", { mode: "paused" });
 		expect((await next("house")).mode).toBe("paused");
 		expect((await next("room")).mode).toBe("paused");

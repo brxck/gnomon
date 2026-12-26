@@ -3,8 +3,15 @@
 import type { Signal } from "@preact/signals";
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import {
+	type Calibration,
+	nearestAnchor,
+	pointFor,
+	same,
+	summary,
+} from "../../core/calibration";
 import { whiteRange } from "../../core/xy";
-import type { Calibrator } from "./calibrate";
+import type { Calibrator, Write } from "./calibrate";
 import { lastSent } from "./calibrate";
 import {
 	calibrated,
@@ -21,7 +28,6 @@ import {
 	type Light,
 	offsetWord,
 	pct,
-	REF_K,
 	roomName,
 	row,
 	signed,
@@ -193,6 +199,13 @@ const kind = (l: Light) =>
 // Close enough that the light has taken the value: within a few mireds.
 const landed = (a: number | undefined, b: number) =>
 	a !== undefined && Math.abs(1e6 / a - 1e6 / b) <= 3;
+const failedWrite = (w: Write | null) =>
+	w === null || w === "reset"
+		? "the reset"
+		: `${signed(w.warmthK ?? 0)} at ${K(w.atK)}`;
+// The anchor a light's controls correct: the one nearest its curve now.
+const anchorOf = (l: Light) => nearestAnchor(l.target.kelvin, l.anchorsK);
+const warmthOf = (c: Calibration, atK: number) => pointFor(atK, c).warmthK ?? 0;
 
 function LiveLine(p: {
 	l: Light;
@@ -203,7 +216,8 @@ function LiveLine(p: {
 	const c = p.cal.cal(p.l.id).value;
 	const [, redraw] = useState(0);
 	const confirmed =
-		p.l.cctOffsetK === c.last &&
+		c.last !== null &&
+		same(p.l.calibration, c.last) &&
 		landed(p.l.reported?.kelvin, p.l.desired.kelvin);
 	const waiting = c.phase === "sent" && !confirmed && p.l.reported?.on;
 	// Stop showing "Sending" if the light never reports.
@@ -231,9 +245,7 @@ function LiveLine(p: {
 			<>
 				<Icon k="bad" />
 				<span>
-					Couldn’t save{" "}
-					{c.failed === "reset" ? "the reset" : signed(c.failed ?? 0)} (
-					{c.error}).{" "}
+					Couldn’t save {failedWrite(c.failed)} ({c.error}).{" "}
 					<button
 						type="button"
 						class="btn quiet inline"
@@ -279,7 +291,7 @@ function LiveLine(p: {
 	);
 }
 
-function Calibration(p: {
+function CalibrationSection(p: {
 	store: Store;
 	cal: Calibrator;
 	l: Light;
@@ -294,13 +306,16 @@ function Calibration(p: {
 				<p class="faint">Brightness-only light. Nothing to calibrate.</p>
 			</section>
 		);
-	const off = cal.offset(l);
+	const calib = cal.calibration(l);
+	const atK = anchorOf(l);
+	const off = warmthOf(calib, atK);
 	const range = whiteRange(l.caps);
 	const curve = l.target.kelvin;
 	const held = l.holds.find((h) => h.axis === "kelvin")?.value;
-	const gets = held ?? calibrated(curve, off, range);
-	const limit = held === undefined ? calibrationLimit(curve, off, range) : null;
-	const cfg = l.cctOffsetKConfig;
+	const gets = held ?? calibrated(curve, calib, range);
+	const limit =
+		held === undefined ? calibrationLimit(curve, calib, range) : null;
+	const cfg = l.calibrationConfig;
 	const saved = l.saved && cal.cal(l.id).value.phase !== "sending";
 	const pos =
 		((Math.max(-RANGE, Math.min(RANGE, off)) + RANGE) / (2 * RANGE)) * 100;
@@ -330,23 +345,23 @@ function Calibration(p: {
 				<button
 					type="button"
 					class="btn"
-					aria-label={`Warmer by ${STEP} K`}
+					aria-label={`Warmer by ${STEP} K at ${K(atK)}`}
 					disabled={disabled || off <= -RANGE}
-					onClick={() => cal.set(l.id, off - STEP)}
+					onClick={() => cal.setWarmth(l, atK, off - STEP)}
 				>
 					<Icon k="minus" />
 					Warmer
 				</button>
 				<output aria-live="polite">
 					<b>{signed(off)}</b>
-					<span>at {K(REF_K)}</span>
+					<span>at {K(atK)}</span>
 				</output>
 				<button
 					type="button"
 					class="btn"
-					aria-label={`Cooler by ${STEP} K`}
+					aria-label={`Cooler by ${STEP} K at ${K(atK)}`}
 					disabled={disabled || off >= RANGE}
-					onClick={() => cal.set(l.id, off + STEP)}
+					onClick={() => cal.setWarmth(l, atK, off + STEP)}
 				>
 					Cooler
 					<Icon k="plus" />
@@ -360,10 +375,10 @@ function Calibration(p: {
 				step={STEP}
 				value={off}
 				disabled={disabled}
-				aria-label={`Colour offset at ${K(REF_K)}`}
+				aria-label={`Colour offset at ${K(atK)}`}
 				aria-valuetext={signed(off)}
 				style={{ "--pos": `${pos}%` }}
-				onInput={(e) => cal.set(l.id, Number(e.currentTarget.value))}
+				onInput={(e) => cal.setWarmth(l, atK, Number(e.currentTarget.value))}
 			/>
 			<div class="range-ends">
 				<span>Warmer</span>
@@ -383,16 +398,19 @@ function Calibration(p: {
 			) : null}
 			<div class="cfg">
 				<span>
-					Config <code>cctOffsetK</code> <b>{signed(cfg)}</b>
-					{saved && off !== cfg ? " · saved value in use" : ""}
+					Config <code>calibration</code>{" "}
+					<b>
+						{Object.keys(cfg).length ? summary(cfg, (n) => signed(n)) : "none"}
+					</b>
+					{saved && !same(calib, cfg) ? " · saved value in use" : ""}
 				</span>
 				<button
 					type="button"
 					class="btn quiet"
-					disabled={disabled || (!l.saved && off === cfg)}
+					disabled={disabled || (!l.saved && same(calib, cfg))}
 					onClick={() => cal.reset(l)}
 				>
-					Reset to {signed(cfg)}
+					Reset
 				</button>
 			</div>
 			<WhiteVia store={p.store} cal={cal} l={l} />
@@ -481,7 +499,7 @@ export function WhiteVia(p: { store: Store; cal: Calibrator; l: Light }) {
 	);
 }
 
-function Values(p: { l: Light; gets: number; offsetK: number }) {
+function Values(p: { l: Light; gets: number; calibrated: boolean }) {
 	const { l, gets } = p;
 	const colour = hasColour(l);
 	const hb = l.holds.find((h) => h.axis === "brightnessPct");
@@ -510,7 +528,7 @@ function Values(p: { l: Light; gets: number; offsetK: number }) {
 					<td class="v">{colour ? K(l.target.kelvin) : "—"}</td>
 					<td class="v">
 						{gone ? "—" : hk ? <em>{k}</em> : k}
-						{!(hk || gone) && colour && p.offsetK ? (
+						{!(hk || gone) && colour && p.calibrated ? (
 							<>
 								{" "}
 								<Icon k="cal" label="calibrated" />
@@ -605,10 +623,10 @@ function LightSheet(p: {
 	const offset = p.store.offset.value;
 	const v = row(l, offset);
 	const colour = hasColour(l);
-	const offsetK = p.cal.offset(l);
+	const calib = p.cal.calibration(l);
 	const gets =
 		l.holds.find((h) => h.axis === "kelvin")?.value ??
-		calibrated(l.target.kelvin, offsetK, whiteRange(l.caps));
+		calibrated(l.target.kelvin, calib, whiteRange(l.caps));
 	const peers = (
 		p.store.layout.value.find((r) => r.id === l.room)?.lights ?? []
 	).filter((id) => {
@@ -633,10 +651,10 @@ function LightSheet(p: {
 			<p class="sheet-st">
 				<St kind={v.status} word={v.word} more={v.more} />
 			</p>
-			<Values l={l} gets={gets} offsetK={offsetK} />
+			<Values l={l} gets={gets} calibrated={Object.keys(calib).length > 0} />
 			<Today store={p.store} id={l.id} />
 			<Hold l={l} offset={offset} />
-			<Calibration store={p.store} cal={p.cal} l={l} peers={peers} />
+			<CalibrationSection store={p.store} cal={p.cal} l={l} peers={peers} />
 			<p class="faint foot">
 				{l.lastReport != null
 					? `Last report ${clockSeconds(l.lastReport, offset)}`
@@ -658,11 +676,13 @@ function MatchRow(p: { store: Store; cal: Calibrator; id: string }) {
 				<span class="st-more">brightness only</span>
 			</li>
 		);
-	const off = p.cal.offset(l);
+	const calib = p.cal.calibration(l);
+	const atK = anchorOf(l);
+	const off = warmthOf(calib, atK);
 	const on = l.available && !!l.reported?.on;
 	const gets =
 		l.holds.find((h) => h.axis === "kelvin")?.value ??
-		calibrated(l.target.kelvin, off, whiteRange(l.caps));
+		calibrated(l.target.kelvin, calib, whiteRange(l.caps));
 	const disabled = !on || p.store.offline.value;
 	return (
 		<li class={on ? "mrow" : "mrow dim"}>
@@ -684,7 +704,7 @@ function MatchRow(p: { store: Store; cal: Calibrator; id: string }) {
 					class="btn sq"
 					aria-label={`${l.id} warmer`}
 					disabled={disabled || off <= -RANGE}
-					onClick={() => p.cal.set(l.id, off - STEP)}
+					onClick={() => p.cal.setWarmth(l, atK, off - STEP)}
 				>
 					<Icon k="minus" />
 				</button>
@@ -693,7 +713,7 @@ function MatchRow(p: { store: Store; cal: Calibrator; id: string }) {
 					class="btn sq"
 					aria-label={`${l.id} cooler`}
 					disabled={disabled || off >= RANGE}
-					onClick={() => p.cal.set(l.id, off + STEP)}
+					onClick={() => p.cal.setWarmth(l, atK, off + STEP)}
 				>
 					<Icon k="plus" />
 				</button>
@@ -765,7 +785,9 @@ function MatchSheet(p: {
 }) {
 	const ids = p.store.layout.value.find((r) => r.id === p.room)?.lights ?? [];
 	const lights = ids.flatMap((id) => p.store.lights.get(id)?.value ?? []);
-	const asked = lights.find((l) => hasColour(l))?.target.kelvin;
+	const first = lights.find((l) => hasColour(l));
+	const asked = first?.target.kelvin;
+	const anchor = first && anchorOf(first);
 	return (
 		<>
 			<Head
@@ -789,8 +811,9 @@ function MatchSheet(p: {
 			</ul>
 			<MatchLive store={p.store} cal={p.cal} ids={ids} />
 			<p class="faint foot">
-				Offsets are measured at {K(REF_K)} and shift the whole curve by the same
-				mired step. Colour holds are left alone.
+				Each light is corrected at the anchor nearest the curve
+				{anchor ? `, ${K(anchor)}` : ""}. Between anchors, Gnomon blends the
+				corrections. Colour holds are left alone.
 			</p>
 		</>
 	);
