@@ -47,6 +47,7 @@ test("tinted whites round-trip within half a mired step", () => {
 				expect(mired(back ?? 0, k)).toBeLessThan(0.5);
 			},
 		),
+		{ seed: 1488117701, examples: [[2931, -17, true]] },
 	);
 });
 

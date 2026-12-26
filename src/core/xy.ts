@@ -74,26 +74,42 @@ export function nearestKelvin(
 	curve: (k: number) => Xy = (k) => kelvinToXy(k),
 ) {
 	const n = (x - 0.332) / (0.1858 - y);
-	let k = clamp(
+	const initial = clamp(
 		449 * n ** 3 + 3525 * n ** 2 + 6823.3 * n + 5520.33,
 		1667,
 		25000,
 	);
-	for (let i = 0; i < 8; i++) {
+	function refine(start: number) {
+		let k = start;
+		for (let i = 0; i < 8; i++) {
+			const p = curve(k);
+			const step = k === 1667 ? 1 : -1;
+			const q = curve(k + step);
+			const dx = (q.x - p.x) * step,
+				dy = (q.y - p.y) * step;
+			if (!dx && !dy) break;
+			k = clamp(
+				k + ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy),
+				1667,
+				25000,
+			);
+		}
 		const p = curve(k);
-		const step = k === 1667 ? 1 : -1;
-		const q = curve(k + step);
-		const dx = (q.x - p.x) * step,
-			dy = (q.y - p.y) * step;
-		if (!dx && !dy) break;
-		k = clamp(
-			k + ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy),
-			1667,
-			25000,
-		);
+		return { k, distance: Math.hypot(x - p.x, y - p.y) };
 	}
-	const p = curve(k);
-	return { k, distance: Math.hypot(x - p.x, y - p.y) };
+	let best = refine(initial);
+	// The red shift and polynomial joins change the normal abruptly. A
+	// tangent can converge on the wrong side of a join, especially with tint.
+	for (const join of [2000, 2222, 3000, 4000]) {
+		// Start two kelvin away so both one-kelvin differences stay
+		// on the same segment. Also try the join itself.
+		for (const offset of [-2, 0, 2]) {
+			if (best.distance < 1e-9) return best;
+			const candidate = refine(join + offset);
+			if (candidate.distance < best.distance) best = candidate;
+		}
+	}
+	return best;
 }
 // Off the curve by more than this, a report is a colour, not a white.
 export const LOCUS_TOLERANCE = 0.015;
