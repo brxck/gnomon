@@ -83,7 +83,15 @@ test("the schema rejects anchors too far apart and warmth below 1000 K", () => {
 		false,
 	);
 	expect(calibration.safeParse({ abc: {} }).success).toBe(false);
-	expect(calibration.safeParse({ 2200: { tint: 1 } }).success).toBe(false);
+	expect(calibration.safeParse({ 2200: { gain: 1 } }).success).toBe(false);
+	expect(calibration.safeParse({ 2200: { tint: 21 } }).success).toBe(false);
+	expect(calibration.safeParse({ 2200: { levelPct: 45 } }).success).toBe(false);
+	expect(calibration.safeParse({ 2200: { levelPct: 101 } }).success).toBe(
+		false,
+	);
+	expect(
+		calibration.safeParse({ 2200: { tint: -20, levelPct: 50 } }).success,
+	).toBe(true);
 	expect(calibration.safeParse(legacy(-1000)).success).toBe(true);
 });
 

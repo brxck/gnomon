@@ -1231,6 +1231,26 @@ time {
 	display: flex;
 	gap: 6px;
 }
+/* Tint and brightness rows under the warmth stepper */
+.axes {
+	list-style: none;
+	padding: 0;
+	margin: 14px 0 0;
+}
+.axes .mrow.prow {
+	grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.axes .mrow.prow:first-child {
+	border-top: 1px solid var(--line);
+}
+.axes .prow .v b {
+	font-weight: 600;
+	color: var(--ink);
+}
+.axes .prow.off .name,
+.axes .prow.off .v {
+	color: var(--ink-3);
+}
 
 @media (min-width: 900px) {
 	body {

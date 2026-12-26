@@ -418,6 +418,25 @@ export { calibrated, shifted };
 export const isCalibrated = (l: Light) => Object.keys(l.calibration).length > 0;
 export const offsetWord = (o: number) =>
 	o === 0 ? "Not calibrated" : o < 0 ? "Runs cool" : "Runs warm";
+// Tint in words: positive is greener, negative more magenta.
+export const tintWord = (t: number) => {
+	const n = Math.round(t);
+	return n === 0 ? "Neutral" : n > 0 ? `Green ${n}` : `Magenta ${-n}`;
+};
+// "−50 K · magenta 3 · 90%": warmth, then tint and level where set.
+export function pointText(p: {
+	warmthK?: number | undefined;
+	tint?: number | undefined;
+	levelPct?: number | undefined;
+}) {
+	return [
+		signed(p.warmthK ?? 0),
+		Math.round(p.tint ?? 0) ? tintWord(p.tint ?? 0).toLowerCase() : "",
+		Math.round(p.levelPct ?? 100) !== 100 ? pct(p.levelPct ?? 100) : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
+}
 // When the bulb's range cuts the correction short: which end, what it gets
 // and the curve target where the full correction returns.
 export function calibrationLimit(

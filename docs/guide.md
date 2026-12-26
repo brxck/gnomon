@@ -255,7 +255,8 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   buffering. Reconnecting gets a fresh snapshot.
 - `PUT /api/mode` takes JSON like `{"room":"zone","mode":"sleep"}`. Omit room
   to set every room. Modes are `following`, `sleep` and `paused`.
-- `PUT /api/calibration` takes `{"light":"Lamp","atK":2200,"warmthK":-50}`:
+- `PUT /api/calibration` takes `{"light":"Lamp","atK":2200,"warmthK":-50}`,
+  with optional `tint` (whole steps, ±20) and `levelPct` (50–100):
   the correction at one of the light's `anchorsK`, capped at ±1,000 K. The
   first edit fills the light's other anchors from its current blend. A
   result that would make a warmer target come out cooler is refused with
@@ -263,7 +264,7 @@ with `Bearer <token>` on writes. Use TLS at the proxy.
   steps, also on the legacy `/calibration`) sets the one-point form.
   `DELETE /api/calibration/Lamp` restores the config value. Lights carry
   `calibration`, config's `calibrationConfig`, their `anchorsK` and
-  `correctionNow`, the warmth at the current target.
+  `correctionNow`, the warmth, tint and level at the current target.
 - `PUT /api/white` takes `{"light":"Lamp","ctVia":"xy"}` or `"ct"` and
   accepts optional booleans `redderWhites` and `extendWhite`. It returns the light record. `caps.ctVia` is the mode in use and
   `ctViaConfig` is config's. `"xy"` is refused for lights that can't take it.
@@ -494,6 +495,22 @@ value, at every point on the curve including sleep and off-state staging.
 Then it limits the target to the bulb's range. Neighbouring points may
 differ by at most half the mired gap between them, so a warmer target never
 comes out cooler.
+
+A point can also carry `tint` and `levelPct`, blended the same way:
+
+- `tint` (−20 to +20, default 0) moves white across the locus in steps of
+  0.001 Duv in CIE 1960 uv. Positive is greener, negative more magenta.
+  Colour temperature carries no tint, so it reaches the light only while
+  it sends white as xy (White via colour, or the extended band).
+- `levelPct` (50 to 100, default 100) scales the brightness Gnomon sends,
+  holds included. It only turns a light down. The 1/254 floor still holds.
+
+Both apply where Gnomon talks to the light, and are looked up at the curve
+target the sent colour came from. Reports are read back the same way: xy
+against the tinted white Gnomon sends, brightness divided by the level. So
+status, holds and claims stay in curve terms, and Gnomon doesn't take its
+own tint or level for a change made at the light. A real colour is still
+off the curve and still held.
 
 `calibration.anchorsK` (default 2,200, 3,500 and 5,000 K) is where the page
 offers corrections. Anchors outside a light's range move to its ends, and
