@@ -75,7 +75,10 @@ Choose a named profile for each room. An empty profile uses these defaults.
 Install dependencies with `bun install --frozen-lockfile`.
 
 Run `MQTT_URL=mqtt://localhost bun src/service/main.ts config.json` with an
-MQTT 5 broker, retained Z2M device states and bridge inventory. Set an explicit IANA
+MQTT 5 broker and retained bridge inventory. After the startup grace period,
+Gnomon requests power over Z2M `/get` for available lights without a retained
+or live power report. Reads share the coordinator's rate limit with writes
+and retry at most once per minute until power is known. Set an explicit IANA
 `timezone` in config or use TZ. Config takes precedence. Provide
 `latitude` and `longitude` in decimal degrees (north and east positive).
 The first tick after local midnight recalculates NOAA sunrise and sunset.
