@@ -5,10 +5,13 @@ import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
 	type Calibration,
+	correctionAt,
+	LEVEL_MIN_PCT,
 	nearestAnchor,
 	pointFor,
 	same,
 	summary,
+	TINT_LIMIT,
 } from "../../core/calibration";
 import { whiteRange } from "../../core/xy";
 import type { Calibrator, Write } from "./calibrate";
@@ -28,10 +31,12 @@ import {
 	type Light,
 	offsetWord,
 	pct,
+	pointText,
 	roomName,
 	row,
 	signed,
 	span,
+	tintWord,
 } from "./format";
 import { Icon, St, Swatch } from "./parts";
 import { closeSheet, route, sheet } from "./route";
@@ -200,9 +205,7 @@ const kind = (l: Light) =>
 const landed = (a: number | undefined, b: number) =>
 	a !== undefined && Math.abs(1e6 / a - 1e6 / b) <= 3;
 const failedWrite = (w: Write | null) =>
-	w === null || w === "reset"
-		? "the reset"
-		: `${signed(w.warmthK ?? 0)} at ${K(w.atK)}`;
+	w === null || w === "reset" ? "the reset" : `${pointText(w)} at ${K(w.atK)}`;
 // The anchor a light's controls correct: the one nearest its curve now.
 const anchorOf = (l: Light) => nearestAnchor(l.target.kelvin, l.anchorsK);
 const warmthOf = (c: Calibration, atK: number) => pointFor(atK, c).warmthK ?? 0;
@@ -291,6 +294,118 @@ function LiveLine(p: {
 	);
 }
 
+// " · magenta 3 · 90%" after what the light gets, where set and sent.
+function deviceNote(c: Calibration, k: number, tinted: boolean) {
+	const { tint, levelPct } = correctionAt(k, c);
+	return [
+		tinted && Math.round(tint) ? tintWord(tint).toLowerCase() : "",
+		Math.round(levelPct) !== 100 ? pct(levelPct) : "",
+	]
+		.filter(Boolean)
+		.map((s) => ` · ${s}`)
+		.join("");
+}
+
+// Tint and brightness at an anchor, under the warmth stepper. Tint only
+// reaches a light that sends white as colour.
+export function DeviceRows(p: {
+	l: Light;
+	cal: Calibrator;
+	atK: number;
+	disabled: boolean;
+	// Labels name the light, for rows in a list of lights.
+	named?: boolean;
+}) {
+	const { l, cal, atK } = p;
+	const point = pointFor(atK, cal.calibration(l));
+	const tint = point.tint ?? 0;
+	const level = point.levelPct ?? 100;
+	const tintable = cal.whiteOn(l);
+	const who = p.named ? `${l.id} ` : "";
+	const label = (s: string) => (p.named ? s.toLowerCase() : s);
+	return (
+		<ul class="axes">
+			<li class={tintable ? "mrow prow" : "mrow prow off"}>
+				<span class="name">
+					Tint
+					<small>
+						{tintable ? (
+							"Green or magenta"
+						) : canWhiteViaColour(l) ? (
+							<>
+								Needs{" "}
+								<button
+									type="button"
+									class="btn quiet inline"
+									onClick={() =>
+										document
+											.getElementById(`via-${l.id}`)
+											?.scrollIntoView({ block: "center", behavior: "smooth" })
+									}
+								>
+									White via colour
+								</button>
+							</>
+						) : (
+							"Needs a colour light"
+						)}
+					</small>
+				</span>
+				<span class="v">{tintable ? <b>{tintWord(tint)}</b> : "—"}</span>
+				<span class="mini-step">
+					<button
+						type="button"
+						class="btn sq"
+						aria-label={`${who}${label("Greener")} at ${K(atK)}`}
+						disabled={p.disabled || !tintable || tint >= TINT_LIMIT}
+						onClick={() => cal.setTint(l, atK, tint + 1)}
+					>
+						<Icon k="minus" />
+					</button>
+					<button
+						type="button"
+						class="btn sq"
+						aria-label={`${who}${label("More magenta")} at ${K(atK)}`}
+						disabled={p.disabled || !tintable || tint <= -TINT_LIMIT}
+						onClick={() => cal.setTint(l, atK, tint - 1)}
+					>
+						<Icon k="plus" />
+					</button>
+				</span>
+			</li>
+			<li class="mrow prow">
+				<span class="name">
+					Brightness
+					<small>Of what the curve asks</small>
+				</span>
+				<span class="v">
+					<b>{pct(level)}</b>
+				</span>
+				<span class="mini-step">
+					<button
+						type="button"
+						class="btn sq"
+						aria-label={`${who}${label("Dimmer")} at ${K(atK)}`}
+						disabled={p.disabled || level <= LEVEL_MIN_PCT}
+						onClick={() => cal.setLevel(l, atK, level - 5)}
+					>
+						<Icon k="minus" />
+					</button>
+					<button
+						type="button"
+						class="btn sq"
+						aria-label={`${who}${label("Brighter")} at ${K(atK)}`}
+						disabled={p.disabled || level >= 100}
+						onClick={() => cal.setLevel(l, atK, level + 5)}
+					>
+						<Icon k="plus" />
+					</button>
+				</span>
+			</li>
+		</ul>
+	);
+}
+
 function CalibrationSection(p: {
 	store: Store;
 	cal: Calibrator;
@@ -339,6 +454,7 @@ function CalibrationSection(p: {
 				</span>
 				<span>
 					Light gets <b>{K(gets)}</b>
+					{deviceNote(calib, curve, cal.whiteOn(l))}
 				</span>
 			</div>
 			<div class="stepper">
@@ -385,6 +501,7 @@ function CalibrationSection(p: {
 				<span>0</span>
 				<span>Cooler</span>
 			</div>
+			<DeviceRows l={l} cal={cal} atK={atK} disabled={disabled} />
 			<LiveLine l={l} cal={cal} gets={gets} held={held} />
 			{limit ? (
 				<p class="note warn">
@@ -458,7 +575,7 @@ export function WhiteVia(p: { store: Store; cal: Calibrator; l: Light }) {
 		</button>
 	);
 	return (
-		<div class="via">
+		<div class="via" id={`via-${l.id}`}>
 			<button
 				type="button"
 				role="switch"

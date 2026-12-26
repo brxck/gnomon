@@ -1,7 +1,11 @@
 import { type Command, type Event, initial, reduce, type State } from "../core";
-import { type Calibration, same } from "../core/calibration";
 import {
-	type Caps,
+	type Calibration,
+	deviceAt,
+	same,
+	TINT_DUV,
+} from "../core/calibration";
+import {
 	type Config,
 	type CtVia,
 	configCalibration,
@@ -10,7 +14,7 @@ import {
 } from "../core/config";
 import { Bucket, Queue } from "../core/queue";
 import { minute as ms, ramp, type Settings, time } from "../core/wake";
-import { extendsWhite, kelvinToXy, useXy, xyToKelvin } from "../core/xy";
+import { extendsWhite, tintedXy, useXy, xyToKelvin } from "../core/xy";
 import { clamp, type Sun, target, type Values } from "../curve";
 import { History } from "./history";
 import { logger } from "./logger";
@@ -27,16 +31,17 @@ function decode(p: Record<string, unknown>) {
 		v.kelvin = 1e6 / p["color_temp"];
 	return v;
 }
-function reading(p: Record<string, unknown>, caps?: Caps) {
-	const v = decode(p),
+// The white a report shows. With White via colour, the xy is read against
+// the tinted curve Gnomon sends, so its own tint isn't a manual colour.
+function white(p: Record<string, unknown>, state?: State) {
+	const caps = state?.caps,
 		color = p["color"];
 	if (
 		!caps ||
 		(caps.ctVia !== "xy" && !extendsWhite(caps)) ||
 		p["color_mode"] !== "xy"
 	)
-		return v;
-	delete v.kelvin;
+		return { kelvin: decode(p).kelvin };
 	if (
 		color &&
 		typeof color === "object" &&
@@ -45,13 +50,48 @@ function reading(p: Record<string, unknown>, caps?: Caps) {
 		typeof color.x === "number" &&
 		typeof color.y === "number"
 	) {
-		const kelvin = xyToKelvin({ x: color.x, y: color.y }, caps.redderWhites);
-		return { ...v, kelvin, offLocus: kelvin === undefined };
+		const c = state.calibration;
+		const kelvin = xyToKelvin(
+			{ x: color.x, y: color.y },
+			caps.redderWhites,
+			Object.keys(c).length ? (k) => deviceAt(k, c).tint * TINT_DUV : undefined,
+		);
+		return { kelvin, offLocus: kelvin === undefined };
 	}
+	return { kelvin: undefined };
+}
+// A report in curve terms: tint and brightness level taken back out.
+function reading(p: Record<string, unknown>, state?: State) {
+	const { kelvin, offLocus } = white(p, state);
+	const v: Partial<Values> & { offLocus?: boolean } = {};
+	const b = p["brightness"];
+	if (typeof b === "number" && b > 0) {
+		const k = kelvin ?? state?.confirmed?.kelvin ?? state?.desired.kelvin;
+		const level =
+			state && k !== undefined ? deviceAt(k, state.calibration).levelPct : 100;
+		v.brightnessPct = clamp(b / 2.54 / (level / 100), 1, 100);
+	}
+	if (offLocus !== undefined) {
+		// A colour clears the white it replaces.
+		const read: { kelvin: number | undefined; offLocus: boolean } = {
+			kelvin,
+			offLocus,
+		};
+		return { ...v, ...read };
+	}
+	if (kelvin !== undefined) v.kelvin = kelvin;
 	return v;
 }
 function encode(c: Command, state?: State) {
 	const caps = state?.caps;
+	const cal = state?.calibration ?? {};
+	const xy = !!c.kelvin && !!caps && useXy(caps, c.kelvin, state?.sentXy);
+	// The colour as sent: limited to the native band unless extended.
+	const k =
+		c.kelvin && caps && xy && !extendsWhite(caps)
+			? clamp(c.kelvin, ...caps.kelvin)
+			: c.kelvin;
+	const device = deviceAt(k ?? state?.desired.kelvin ?? 2700, cal);
 	return {
 		...(c.power !== undefined
 			? { state: c.power ? "ON" : "OFF" }
@@ -59,18 +99,20 @@ function encode(c: Command, state?: State) {
 				? { state: null }
 				: {}),
 		...(c.brightnessPct
-			? { brightness: Math.round(c.brightnessPct * 2.54) }
+			? {
+					brightness: Math.max(
+						1,
+						Math.round(c.brightnessPct * (device.levelPct / 100) * 2.54),
+					),
+				}
 			: {}),
 		...(c.stage ? { color_options: { execute_if_off: true } } : {}),
-		...(c.kelvin
-			? caps && useXy(caps, c.kelvin, state?.sentXy)
+		...(k
+			? xy
 				? {
-						color: kelvinToXy(
-							extendsWhite(caps) ? c.kelvin : clamp(c.kelvin, ...caps.kelvin),
-							caps.redderWhites,
-						),
+						color: tintedXy(k, caps?.redderWhites, device.tint * TINT_DUV),
 					}
-				: { color_temp: Math.round(1e6 / c.kelvin) }
+				: { color_temp: Math.round(1e6 / k) }
 			: {}),
 		transition: c.transition / 1000,
 	};
@@ -838,7 +880,7 @@ export class Controller {
 						...(typeof p["color_mode"] === "string"
 							? { mode: p["color_mode"] }
 							: {}),
-						...reading(p, this.states.get(id)?.caps),
+						...reading(p, this.states.get(id)),
 					},
 				});
 			}
@@ -860,9 +902,8 @@ export class Controller {
 			const { id, command } = item;
 			const sender = this.states.get(id);
 			const compatible = (member: string) =>
-				!command.kelvin ||
 				JSON.stringify(encode(command, sender)) ===
-					JSON.stringify(encode(command, this.states.get(member)));
+				JSON.stringify(encode(command, this.states.get(member)));
 			let topic = id,
 				members = [id];
 			if (command.user && command.power !== undefined) {

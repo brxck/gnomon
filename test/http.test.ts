@@ -95,6 +95,24 @@ test("writes at an anchor fill the others and refuse a reversal", async () => {
 		expect(body.calibration["5000"].warmthK).toBeGreaterThan(125);
 		expect(body.saved).toBe(true);
 		expect(body.anchorsK).toEqual([2200, 3500, 5000]);
+		for (const bad of [
+			{ tint: 21 },
+			{ tint: 1.5 },
+			{ levelPct: 45 },
+			{ levelPct: 105 },
+		])
+			expect(
+				(await write(path, { light: "Lamp", atK: 2200, ...bad })).status,
+			).toBe(400);
+		const device = await (
+			await write(path, { light: "Lamp", atK: 2200, tint: -3, levelPct: 90 })
+		).json();
+		expect(device.calibration["2200"]).toEqual({
+			warmthK: -75,
+			tint: -3,
+			levelPct: 90,
+		});
+		expect(device.calibration["5000"]).toEqual(body.calibration["5000"]);
 		const steep = await write(path, {
 			light: "Lamp",
 			atK: 3500,
@@ -105,10 +123,10 @@ test("writes at an anchor fill the others and refuse a reversal", async () => {
 			"Too far from the neighbouring anchor",
 		);
 		expect(c.calibrations.get("Lamp")?.["3500"]).toEqual(
-			body.calibration["3500"],
+			device.calibration["3500"],
 		);
 		expect(JSON.parse(serialize(c)).calibrations.Lamp).toEqual(
-			body.calibration,
+			device.calibration,
 		);
 	} finally {
 		await api.stop();

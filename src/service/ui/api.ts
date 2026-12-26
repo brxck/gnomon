@@ -73,7 +73,12 @@ export const setMode = (
 // One anchor's correction; the service fills in the light's other anchors.
 export const setCalibration = (
 	light: string,
-	point: { atK: number; warmthK?: number | undefined },
+	point: {
+		atK: number;
+		warmthK?: number | undefined;
+		tint?: number | undefined;
+		levelPct?: number | undefined;
+	},
 ): Promise<Events["light"]> =>
 	send("PUT", "/api/calibration", { light, ...point });
 export const resetCalibration = (light: string): Promise<Events["light"]> =>

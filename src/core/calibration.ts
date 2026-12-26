@@ -11,8 +11,18 @@ export const LEGACY_K = 2700;
 // The largest warmth correction the page and API set.
 export const WARMTH_LIMIT_K = 1000;
 
+// Tint, in steps of 0.001 Duv: positive is greener, negative more magenta.
+export const TINT_LIMIT = 20;
+export const TINT_DUV = 0.001;
+// Brightness can only come down: a share of what the curve asks.
+export const LEVEL_MIN_PCT = 50;
+
 export const warmthK = z.number().min(-1700).max(7300);
-export const point = z.strictObject({ warmthK: warmthK.optional() });
+export const point = z.strictObject({
+	warmthK: warmthK.optional(),
+	tint: z.number().min(-TINT_LIMIT).max(TINT_LIMIT).optional(),
+	levelPct: z.number().min(LEVEL_MIN_PCT).max(100).optional(),
+});
 export type Point = z.infer<typeof point>;
 const anchorKey = z
 	.string()
@@ -52,10 +62,15 @@ export const legacy = (offsetK: number | undefined): Calibration =>
 
 // A point's warmth as a mired shift at its anchor.
 const shiftOf = (k: number, p: Point) => 1e6 / (k + (p.warmthK ?? 0)) - 1e6 / k;
-type Node = { mired: number; shift: number };
+type Node = { mired: number; shift: number; tint: number; level: number };
 function nodes(c: Calibration): Node[] {
 	return Object.entries(c)
-		.map(([k, p]) => ({ mired: 1e6 / Number(k), shift: shiftOf(Number(k), p) }))
+		.map(([k, p]) => ({
+			mired: 1e6 / Number(k),
+			shift: shiftOf(Number(k), p),
+			tint: p.tint ?? 0,
+			level: p.levelPct ?? 100,
+		}))
 		.sort((a, b) => a.mired - b.mired);
 }
 // The first anchor whose step from its neighbour is too steep, if any.
@@ -124,10 +139,34 @@ export function uncalibrated(k: number, c: Calibration) {
 }
 // The warmth at k, as kelvin at k: what the light gets minus the target.
 export const warmthAt = (k: number, c: Calibration) => shifted(k, c) - k;
+// Tint (in steps) and brightness level (%) for a curve target of k.
+export const tintAt = (k: number, c: Calibration) =>
+	blend(nodes(c), 1e6 / k, (n) => n.tint);
+export const levelAt = (k: number, c: Calibration) =>
+	nodes(c).length ? blend(nodes(c), 1e6 / k, (n) => n.level) : 100;
+// The tint and level for a colour that was sent: looked up at the curve
+// target it came from, so an anchor gets exactly its own values.
+export function deviceAt(sentK: number, c: Calibration) {
+	if (!Object.keys(c).length) return { tint: 0, levelPct: 100 };
+	const k = uncalibrated(sentK, c);
+	return { tint: tintAt(k, c), levelPct: levelAt(k, c) };
+}
+// Everything at a target: warmth in K, tint in steps, level in %.
+export const correctionAt = (k: number, c: Calibration) => ({
+	warmthK: warmthAt(k, c),
+	tint: tintAt(k, c),
+	levelPct: levelAt(k, c),
+});
 // The point to store at an anchor for the blend there now.
 export function pointAt(k: number, c: Calibration): Point {
 	const w = Math.round(warmthAt(k, c));
-	return w ? { warmthK: w } : {};
+	const tint = Math.round(tintAt(k, c));
+	const level = Math.round(levelAt(k, c));
+	return {
+		...(w ? { warmthK: w } : {}),
+		...(tint ? { tint } : {}),
+		...(level !== 100 ? { levelPct: level } : {}),
+	};
 }
 // The point at an anchor: stored, or what the blend gives there now.
 export const pointFor = (k: number, c: Calibration): Point =>
@@ -147,7 +186,8 @@ export const nearestAnchor = (k: number, anchors: readonly number[]) =>
 			Math.abs(1e6 / a - 1e6 / k) < Math.abs(1e6 / best - 1e6 / k) ? a : best,
 		anchors[0] ?? Math.round(k),
 	);
-const empty = (p: Point) => Object.values(p).every((v) => !v);
+const empty = (p: Point) =>
+	!p.warmthK && !p.tint && (p.levelPct ?? 100) === 100;
 // An edit at one anchor. The first edit fills every anchor from the
 // current blend, so stored points stay on the anchors.
 export function edit(

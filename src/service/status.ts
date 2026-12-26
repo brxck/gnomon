@@ -3,7 +3,9 @@ import { axes, type State } from "../core";
 import {
 	anchorsFor,
 	point as calibrationPoint,
+	levelAt,
 	shiftAt,
+	tintAt,
 	warmthAt,
 } from "../core/calibration";
 import { capabilities, configCalibration, ctVia } from "../core/config";
@@ -51,7 +53,7 @@ const light = z.object({
 	// The house's anchors, limited to this light's range.
 	anchorsK: z.array(n),
 	// The correction at the current curve target.
-	correctionNow: z.object({ warmthK: n }),
+	correctionNow: z.object({ warmthK: n, tint: n, levelPct: n }),
 	// Config's white mode; caps.ctVia is the one in use.
 	ctViaConfig: ctVia,
 	saved: bool,
@@ -360,6 +362,8 @@ export function snapshot(
 					anchorsK: anchorsFor(c.config.calibration.anchorsK, [low, high]),
 					correctionNow: {
 						warmthK: Math.round(warmthAt(raw.kelvin, s.calibration)),
+						tint: Math.round(tintAt(raw.kelvin, s.calibration)),
+						levelPct: Math.round(levelAt(raw.kelvin, s.calibration)),
 					},
 					ctViaConfig: config.capabilities.ctVia ?? "ct",
 					saved: c.calibrations.has(id),

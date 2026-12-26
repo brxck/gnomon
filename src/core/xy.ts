@@ -39,19 +39,50 @@ export function kelvinToXy(k: number, redder = true) {
 	return { x: x + shift, y: y - shift };
 }
 
-export function xyToKelvin({ x, y }: { x: number; y: number }, redder = true) {
-	// McCamy alone is inaccurate for warm whites. Refine against the
-	// local tangent so an echo stays inside half a mired step.
+type Xy = { x: number; y: number };
+// CIE 1960 uv, where Duv and so tint are measured.
+const toUv = ({ x, y }: Xy) => {
+	const d = -2 * x + 12 * y + 3;
+	return { u: (4 * x) / d, v: (6 * y) / d };
+};
+const toXy = (u: number, v: number): Xy => {
+	const d = 2 * u - 8 * v + 4;
+	return { x: (3 * u) / d, y: (2 * v) / d };
+};
+// White at k moved off the locus by duv along its normal in uv. Positive
+// is greener, as with Duv. Zero is kelvinToXy.
+export function tintedXy(k: number, redder = true, duv = 0) {
+	const p = kelvinToXy(k, redder);
+	if (!duv) return p;
+	const step = k >= 25000 ? -1 : 1;
+	const a = toUv(p),
+		b = toUv(kelvinToXy(k + step, redder));
+	const du = (b.u - a.u) * step,
+		dv = (b.v - a.v) * step;
+	const len = Math.hypot(du, dv) || 1;
+	// The tangent turned so its v part points up, toward green.
+	const nu = dv / len,
+		nv = -du / len;
+	const sign = nv >= 0 ? 1 : -1;
+	return toXy(a.u + sign * nu * duv, a.v + sign * nv * duv);
+}
+// The kelvin nearest xy on a white curve, and how far off it the point is.
+// McCamy alone is inaccurate for warm whites, so it refines against the
+// local tangent, which keeps an echo inside half a mired step.
+export function nearestKelvin(
+	{ x, y }: Xy,
+	curve: (k: number) => Xy = (k) => kelvinToXy(k),
+) {
 	const n = (x - 0.332) / (0.1858 - y);
 	let k = clamp(
 		449 * n ** 3 + 3525 * n ** 2 + 6823.3 * n + 5520.33,
 		1667,
 		25000,
 	);
-	for (let i = 0; i < 5; i++) {
-		const p = kelvinToXy(k, redder);
+	for (let i = 0; i < 8; i++) {
+		const p = curve(k);
 		const step = k === 1667 ? 1 : -1;
-		const q = kelvinToXy(k + step, redder);
+		const q = curve(k + step);
 		const dx = (q.x - p.x) * step,
 			dy = (q.y - p.y) * step;
 		if (!dx && !dy) break;
@@ -61,6 +92,21 @@ export function xyToKelvin({ x, y }: { x: number; y: number }, redder = true) {
 			25000,
 		);
 	}
-	const p = kelvinToXy(k, redder);
-	return Math.hypot(x - p.x, y - p.y) <= 0.015 ? k : undefined;
+	const p = curve(k);
+	return { k, distance: Math.hypot(x - p.x, y - p.y) };
+}
+// Off the curve by more than this, a report is a colour, not a white.
+export const LOCUS_TOLERANCE = 0.015;
+// The white xy shows, or undefined for a colour. With a tint, the curve
+// is the tinted one Gnomon sends, so its own echo reads as white.
+export function xyToKelvin(
+	xy: Xy,
+	redder = true,
+	tint?: (k: number) => number,
+) {
+	const { k, distance } = nearestKelvin(
+		xy,
+		tint ? (t) => tintedXy(t, redder, tint(t)) : (t) => kelvinToXy(t, redder),
+	);
+	return distance <= LOCUS_TOLERANCE ? k : undefined;
 }

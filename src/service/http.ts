@@ -3,7 +3,9 @@ import {
 	anchorsFor,
 	calibration,
 	edit as editCalibration,
+	LEVEL_MIN_PCT,
 	legacy,
+	TINT_LIMIT,
 	WARMTH_LIMIT_K,
 } from "../core/calibration";
 import { configCalibration, ctVia, whiteOptions } from "../core/config";
@@ -25,6 +27,9 @@ const calibrationWrite = z.union([
 		light: z.string().min(1),
 		atK: z.number().int().min(1000).max(10000),
 		warmthK: z.number().transform(limit).optional(),
+		tint: z.number().int().min(-TINT_LIMIT).max(TINT_LIMIT).optional(),
+		// Brightness only comes down.
+		levelPct: z.number().min(LEVEL_MIN_PCT).max(100).optional(),
 	}),
 	// The single offset older pages sent: the one-point form.
 	z.strictObject({

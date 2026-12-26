@@ -6,7 +6,9 @@ import { type Signal, signal } from "@preact/signals";
 import {
 	type Calibration,
 	edit,
+	LEVEL_MIN_PCT,
 	type Point,
+	TINT_LIMIT,
 	WARMTH_LIMIT_K,
 } from "../../core/calibration";
 import { resetCalibration, setCalibration, setWhiteVia } from "./api";
@@ -45,6 +47,7 @@ type White = {
 };
 const WHITE_IDLE: White = { want: null, phase: "idle", error: "" };
 const STEP_K = 25;
+const LEVEL_STEP = 5;
 
 // The last light written from a room, for "Floor lamp sent 2 s ago".
 export const lastSent = signal<{ id: string; at: number } | null>(null);
@@ -129,6 +132,17 @@ export function createCalibrator(store: Store) {
 			set(l, atK, {
 				warmthK: Math.max(-WARMTH_LIMIT_K, Math.min(WARMTH_LIMIT_K, k)),
 			});
+		},
+		// Tint at an anchor, in whole steps.
+		setTint(l: Light, atK: number, value: number) {
+			set(l, atK, {
+				tint: Math.max(-TINT_LIMIT, Math.min(TINT_LIMIT, Math.round(value))),
+			});
+		},
+		// Brightness level at an anchor, in 5% steps, never above 100%.
+		setLevel(l: Light, atK: number, value: number) {
+			const v = Math.round(value / LEVEL_STEP) * LEVEL_STEP;
+			set(l, atK, { levelPct: Math.max(LEVEL_MIN_PCT, Math.min(100, v)) });
 		},
 		reset(l: Light) {
 			cal(l.id).value = {
